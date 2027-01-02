@@ -44,7 +44,7 @@ import { awardStamp } from "../services/passport/StampAwardEngine.js";
 import { placelessAward, FIRST_POSTCARD_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
 import { evaluateAndAwardCriteria } from "../lib/stamps/criteria/index.js";
 import { getServiceClient } from "../lib/supabase"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
-import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js"; import { recountPostCounter, loadPostEngagement, UNKNOWN_POST_ENGAGEMENT, type PostEngagement } from "../lib/postCounters.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, asResult } from "../lib/feedReads.js"; // census-media §47: counts exact, never stamped or served over a failed read
+import { POST_STAMP_TYPES, countPostStamps, readStampedPostIds } from "../lib/postStamps.js"; import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js"; import { recountPostCounter, loadPostEngagement, UNKNOWN_POST_ENGAGEMENT, type PostEngagement } from "../lib/postCounters.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, asResult } from "../lib/feedReads.js"; // census-media §47: counts exact, never stamped or served over a failed read
 import { stampOverlayCol, feedVariantCol } from "../lib/postMediaOverlay";
 import { checkRateLimit } from "../lib/rateLimit";
 import { writePulseGeoTag } from "../services/location/PulseGeoTagService";
@@ -1785,13 +1785,13 @@ router.get("/posts/liked-by-me", async (req, res) => {
   const rawLimit = parseInt((req.query.limit as string) ?? "500", 10);
   const limit = isNaN(rawLimit) || rawLimit < 1 ? 500 : Math.min(rawLimit, 500);
 
-  const { data, error } = await sc
-    .from("content_stamps")
-    .select("entity_id")
-    .eq("user_id", user.id)
-    .eq("entity_type", "post")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  // A stamp given in Watch is the post's stamp (lib/postStamps.ts), so it is one
+  // of these. Each post is answered once, the newest stamp first. A hidden gem
+  // stamped from a media page is stored under the same type as those older Watch
+  // stamps, and is no post: it is left out.
+  //
+  // `error` covers every read behind the list: a part of it is no answer.
+  const { data, error } = await readStampedPostIds(sc, user.id, limit);
 
   if (error) {
     req.log.error({ err: error }, "Failed to fetch liked-by-me post IDs");
@@ -1799,7 +1799,7 @@ router.get("/posts/liked-by-me", async (req, res) => {
     return;
   }
 
-  res.status(200).json({ postIds: (data ?? []).map((r: { entity_id: string }) => r.entity_id) });
+  res.status(200).json({ postIds: data ?? [] });
 });
 
 /* ===========================================================================
@@ -1953,9 +1953,9 @@ router.get("/posts/:postId", async (req, res) => {
       .eq("post_id", postId)
       .eq("processing_status", "ready")
       .order("sort_order", { ascending: true }),
-    sc.from("content_stamps").select("id", { count: "exact", head: true }).eq("entity_type", "post").eq("entity_id", postId),
+    countPostStamps(sc, [postId]).then((r) => (r.ok ? { count: r.value, error: null } : { count: null, error: r.error })), // in Watch and here, a person once (lib/postStamps.ts)
     sc.from("posts_comments").select("id", { count: "exact", head: true }).eq("post_id", postId).is("deleted_at", null),
-    sc.from("content_stamps").select("id").eq("user_id", user.id).eq("entity_type", "post").eq("entity_id", postId).maybeSingle(),
+    sc.from("content_stamps").select("id").eq("user_id", user.id).in("entity_type", POST_STAMP_TYPES).eq("entity_id", postId).limit(1).maybeSingle(),
     sc.from("portava_featured")
       .select("category, featured_at")
       .eq("post_id", postId)

@@ -546,8 +546,8 @@ function PerspectiveContext({
             key={media.id}
             entityType="media"
             entityId={media.id}
-            initialCount={0}
-            initialIsStamped={false}
+            // The page's own answer has no stamp state, so the button
+            // reads the count and the viewer's stamp itself.
             iconSize={26} tone="onDark"
             style={styles.stampBtn}
           />

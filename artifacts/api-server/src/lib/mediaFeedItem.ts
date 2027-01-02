@@ -15,7 +15,7 @@
  *   3. Private linked event/trip → only safe header fields exposed.
  *   4. Location → NEVER contains raw coordinates; only name/city/country.
  */
-import { publicUrlFor } from "./mediaAccess.js";
+import { publicUrlFor } from "./mediaAccess.js"; import type { PostStampState } from "./postStamps.js";
 import { presentedName } from "./publicIdentity.js"; import type { CardFeedback } from "./recommendationChoices.js";
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -331,7 +331,7 @@ export interface HydrateGemInput {
    * The gem's LIVE save count (hidden_gem_saves), or `null` when it could not be
    * read. Absent: the legacy cached hidden_gems.save_count (census-media §47).
    */
-  saveCount?: number | null;
+  saveCount?: number | null; /** People who stamped the gem, and whether the viewer did; null where unread, or where the caller read none. */ stamps?: PostStampState;
   /** Submitter's profile row (pre-fetched). */
   submitterProfile: any;
   /** Coordinates already resolved via HiddenGemPrivacyGuard for this viewer. */
@@ -415,7 +415,7 @@ export function hydrateGemFeedItem(input: HydrateGemInput): MediaFeedItem {
 
   const stats: MediaFeedStats = {
     viewCount: gem.visit_count ?? 0,
-    likeCount: 0,
+    likeCount: input.stamps?.count ?? null,
     // census-media §47: the live count when the caller read one (null = unread),
     // the legacy cached column only when no count was read at all.
     saveCount: input.saveCount !== undefined ? input.saveCount : (gem.save_count ?? 0),
@@ -435,7 +435,7 @@ export function hydrateGemFeedItem(input: HydrateGemInput): MediaFeedItem {
   };
 
   const viewerState: MediaFeedViewerState = {
-    hasLiked: false,
+    hasLiked: input.stamps?.own ?? null,
     hasSaved: savedGemIds ? savedGemIds.has(gem.id) : null,
     isFollowingCreator: isOwnItem ? true : input.followStateUnknown ? null : isFollowing,
     hasFollowRequestPending: false,
@@ -524,14 +524,14 @@ export interface MediaGridItem {
    */
   videoUrl: string | null;
   /** True when the post was GPS-verified at the tagged location at upload time. */
-  locationVerified: boolean;
+  locationVerified: boolean; /** People who stamped the post, here or on its page, and whether the viewer did. Null: could not be read. */ stampCount: number | null; isStampedByViewer: boolean | null;
 }
 
 /**
  * Map a raw DB row + its post_media array to a lightweight MediaGridItem.
  *
  * Privacy contract:
- *   - No captions, tags, comment counts, like counts, or viewer-state fields.
+ *   - No captions, tags or comment counts. Of the viewer's state only their own stamp, with its count, for the tile's stamp button.
  *   - No raw coordinates — only the human-readable location label.
  *   - No full profile object — only the author_id (creatorId).
  *   - processingStatus is returned for all items so the owner's client can
@@ -547,7 +547,7 @@ export function hydrateMediaGridItem(
    * row-derived label — the caller is the enforcement seam. Undefined ⇒
    * legacy row-derived behaviour.
    */
-  resolvedLabel?: string | null,
+  resolvedLabel?: string | null, stamps: PostStampState = { count: null, own: null }, // a caller that read none answers unread, not 0
 ): MediaGridItem {
   // Native media loaders cannot authenticate the API relay. Private storage
   // refs go through the app's signed-URL resolver, independent of API hostname.
@@ -639,7 +639,7 @@ export function hydrateMediaGridItem(
     qualifiedViewCount: (row.qualified_view_count as number | null | undefined) ?? 0,
     processingStatus,
     videoUrl,
-    locationVerified: Boolean(row.location_verified),
+    locationVerified: Boolean(row.location_verified), stampCount: stamps.count, isStampedByViewer: stamps.own,
   };
 }
 

@@ -437,15 +437,15 @@ describe("D — POST /stamps: media — public and self-stamp", () => {
     assert.equal(body.isStamped, true);
   });
 
-  it("self-stamp (caller is author) → 403", async () => {
+  it("self-stamp (caller is author) → 200, as on the post's own page", async () => {
     const r = await fetch(`${url}/api/stamps`, {
       method: "POST",
       headers: bearer("alice-tok"),
       body: JSON.stringify({ entityType: "media", entityId: MEDIA_SELF }),
     });
-    assert.equal(r.status, 403);
+    assert.equal(r.status, 200);
     const body = await r.json() as any;
-    assert.ok(body.error, "error field present");
+    assert.equal(body.isStamped, true);
   });
 });
 

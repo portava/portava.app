@@ -31,7 +31,7 @@
 
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { POST_STAMP_TYPES, newestStampPerPerson } from "../lib/postStamps.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { answerPostLikersRefusal, decidePostLikersAccess } from "../lib/postLikersGate.js"; // census-media §57: on this line, so no cited line moves
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { canReadMemory, isBlocked } from "../services/memory/memoryReadPolicy.js"; import { decideHighlightViewAccess } from "./highlights.js"; // §BQ: one line, so cited lines hold
@@ -138,7 +138,7 @@ async function getLikerIds(
     case "post_like":
       // Reads content_stamps (unified write path since Task 3047 — posts_likes no longer updated).
       q = sc.from("content_stamps").select("user_id, created_at")
-        .eq("entity_type", "post").eq("entity_id", targetId);
+        .in("entity_type", POST_STAMP_TYPES).eq("entity_id", targetId); // in Watch or on its page: one stamp
       break;
     case "post_reaction":
       // post_reactions stores per-emoji reactions (distinct from stamp likes) — preserved as-is.
@@ -174,11 +174,11 @@ async function getLikerIds(
   const page = hasMore ? all.slice(0, limit) : all;
 
   const likedAts = new Map<string, string>();
-  for (const r of page) likedAts.set(r.user_id, r.created_at);
+  for (const r of page) if (!likedAts.has(r.user_id)) likedAts.set(r.user_id, r.created_at);
 
   const nextCursor = hasMore ? (page[page.length - 1]?.created_at ?? null) : null;
-
-  return { userIds: page.map((r: any) => r.user_id), likedAts, nextCursor, hasMore, readFailed: false };
+  const listed = targetType === "post_like" ? await newestStampPerPerson(sc, targetId, page) : page; if (!listed) return { userIds: [], likedAts: new Map(), nextCursor: null, hasMore: false, readFailed: true };
+  return { userIds: listed.map((r: any) => r.user_id), likedAts, nextCursor, hasMore, readFailed: false };
 }
 
 // ── Main route ─────────────────────────────────────────────────────────────────
@@ -266,7 +266,7 @@ router.get("/engagement/likes", asyncHandler(async (req, res) => {
   }
 
   if (userIds.length === 0) {
-    res.json({ ok: true, users: [], nextCursor: null, hasMore: false });
+    res.json({ ok: true, users: [], nextCursor, hasMore }); // a page of second stamps only is not the end
     return;
   }
 

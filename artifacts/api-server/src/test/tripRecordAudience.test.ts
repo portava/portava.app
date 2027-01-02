@@ -193,7 +193,7 @@ describe("a post for the trip's people", () => {
     const acts: Array<[string, string, string, unknown, string, Row]> = [
       ["a like", "POST", `/posts/${POST}/like`, undefined, "content_stamps", { entity_id: POST }],
       ["a stamp", "POST", "/stamps", { entityType: "post", entityId: POST }, "content_stamps", { entity_id: POST, entity_type: "post" }],
-      ["a stamp on its picture", "POST", "/stamps", { entityType: "media", entityId: POST }, "content_stamps", { entity_id: POST, entity_type: "media" }],
+      ["a stamp on its picture", "POST", "/stamps", { entityType: "media", entityId: POST }, "content_stamps", { entity_id: POST, entity_type: "post" }], // kept as the post's one stamp
       ["a comment", "POST", `/posts/${POST}/comments`, { body: "Me too" }, "posts_comments", { post_id: POST, parent_comment_id: undefined }],
       ["an answer", "POST", `/posts/${POST}/comments/${COMMENT}/replies`, { body: "Me too" }, "posts_comments", { parent_comment_id: COMMENT }],
       ["a like on a comment", "POST", `/posts/${POST}/comments/${COMMENT}/like`, undefined, "comment_likes", { comment_id: COMMENT }],

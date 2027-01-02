@@ -149,7 +149,7 @@ describe("C/D. likes and comments on each Pulse post", () => {
     assert.equal(byId.get(P1)?.likeCount, 2);
     assert.equal(byId.get(P1)?.commentCount, 2, "the deleted comment does not count");
     assert.equal(byId.get(P1)?.likedByMe, true);
-    assert.equal(byId.get(P2)?.likeCount, 0, "a media stamp is not a like on the post");
+    assert.equal(byId.get(P2)?.likeCount, 1, "a stamp given in Watch is the post's stamp (owner decision, 2027-01-02)");
     assert.equal(byId.get(P2)?.commentCount, 0);
     assert.equal(byId.get(P2)?.likedByMe, false);
     assert.equal(r.body.failedSources, undefined, "a healthy page names no failed source");

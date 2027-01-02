@@ -7480,7 +7480,7 @@ Media file, and this lane edits none of them.
 - So a dark backing fails the idle count and a light one fails the stamped
   count. No single backing clears both.
 - The idle count is reachable: after a stamp, the server's count replaces the
-  local one (`travel-buddy-standalone/src/hooks/useStamp.ts:91#setCount(result.data.count);`),
+  local one (`travel-buddy-standalone/src/hooks/useStamp.ts:136#setCount(final.count);`),
   and after an unstamp other people's stamps stay counted.
 
 #### 31.12.5 Pair counts
@@ -16139,7 +16139,7 @@ unread count exactly like a measured 0, and Gems showed Follow over an unread fo
 `travel-buddy-standalone/src/lib/unreadCount.ts:30#if (count === null) return UNREAD_COUNT_MARK;`
 draws an unread count as the mark "—", labelled "<action>, count unavailable"; an optimistic step over
 an unread count stays unread until the server answers
-(`travel-buddy-standalone/src/hooks/useStamp.ts:84#stepCount(prevCount, !wasStamped)`), and a refused
+(`travel-buddy-standalone/src/hooks/useStamp.ts:119#stepCount(prevCount, !wasStamped)`), and a refused
 tap rolls back to unread; an unread saved flag is not written into the save store
 (`travel-buddy-standalone/src/hooks/useMediaSave.ts:51#typeof item.savedByMe === 'boolean'`); an unread follow
 state shows no Follow button
@@ -18632,3 +18632,15 @@ An uploaded video is stored as a bare `post-media/` reference (`artifacts/api-se
 - Grid sessions are UUIDs now (`travel-buddy-standalone/src/hooks/useGridFeed.ts:81#newSlot(newClientEventId())`). The server replaced the earlier ids, and the client refuses an answer that carries another id, so the grid failed to load.
 
 The tests use a stand-in for the signing request and for the player. Nothing was run on a phone. No row moves.
+
+## One stamp per person on a post, 2 January 2027
+
+A post could carry two stamps of one person: one from Watch, kept as `media`, and one from its own page, kept as `post`. Each surface counted its own kind. The owner decided that it is the same stamp.
+
+- A stamp given on a media item that is a post is kept as the post's (`artifacts/api-server/src/routes/mediaFeed.ts:2488#await stampEntity(sc, user.id, mediaAccess.kind === "post" ? "post" : "media", id)`). Counts read both kinds and count a person once (`artifacts/api-server/src/lib/postStamps.ts:41#export async function countPostStampers(`), so the older rows need no migration. A hidden gem keeps its own kind.
+- The author may stamp their own post from Watch too, as on its own page. Ranking leaves that stamp out, so nobody lifts their own post (`artifacts/api-server/src/routes/mediaFeed.ts:1716#const rankingAuthors = new Map(`). The `like` event is recorded for it as well; the outcome score of ranking does not read `like`.
+- The grid answers with the count and the viewer's stamp (`travel-buddy-standalone/src/components/media/GridTile.tsx:200#initialCount={item.stampCount === undefined ? 0 : item.stampCount}`). It used to draw 0 and not stamped. An older server sends no count, and the tile then draws none, as before.
+- The Gems feed does the same for a gem (`artifacts/api-server/src/routes/mediaFeed.ts:1179#loadGemStampStates(sc, gemIds, user.id, gemsFailed)`). Its rail drew 0 and not stamped for every gem. An unread stamp is null there too, and named.
+- §47.3 said that a refused tap rolls back. It still does. A tap whose answer was lost is no refusal: the button reads the state again and draws what the server has (`travel-buddy-standalone/src/hooks/useStamp.ts:130#result.unclear || !known.current ? await askAgain(entityType, entityId) : null`). Where a person may not read the state, as on a private profile, the button draws no count and no unread mark.
+
+MD203 and MD386 keep their `C`: the counts still come from the engagement tables, and the route still records the event. MD408 and MD424 keep their `W`; the controls did not move. The tests use stand-ins for the database and the network. Nothing was run on a phone. No row moves.

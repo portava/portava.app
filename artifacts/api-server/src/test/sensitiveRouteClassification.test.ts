@@ -146,6 +146,9 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
   ["the asker's own memberships only: the ids of Moments that a block closed while they are still in them, and nobody else's name, place or access", [
     "GET /me/closed-shared-moments",
   ]],
+  ["How many people stamped an item, and whether the asker did; names nobody, and asks the same access as giving the stamp", [
+    "GET /stamps/state/:entityType/:entityId",
+  ]],
   ["Admin work outside the four groups: catalogue, settings, queues, analytics", [
     "GET /admin/circle/reports",
     "GET /admin/compass/safety-filters",

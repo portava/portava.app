@@ -70,7 +70,7 @@ import {
   applyCursorFilter,
 } from "../lib/mediaCursor.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js";
+import { POST_STAMP_TYPES, countPostStampers, countPostStamps, loadGemStampStates, loadPostStampStates } from "../lib/postStamps.js"; import { verifyPostStampAccess } from "./contentStamps.js"; import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { loadBoostLiftWithheld } from "../compass/CompassFeedBuilder.js"; import { withPostLiftSwitchedOff } from "../lib/chosenVisibility.js"; // lead ruling D-24c: the ONE restriction reader Compass and Media share
 import {
   rankMediaFeed, mediaBoostLiftAuthors, // D-24c: no boost lift under a messaging restriction
@@ -868,7 +868,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
         : null;
   }
   // ── Hidden-Gem location protection (fail-closed) ────────────────────────────
-  const gridGemCtx = await loadFeedGemContext(sc, page, req.log);
+  const gridGemCtx = await loadFeedGemContext(sc, page, req.log); const gridStampsOf = await loadPostStampStates(sc, page.map((c) => c.id), user.id, gridFailed);
 
   // ── Hydrate into lightweight grid items ─────────────────────────────────────
   const items: MediaGridItem[] = page.map((c) => {
@@ -877,7 +877,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
       c,
       postMedia,
       process.env.API_BASE_URL ?? "",
-      protectedGridLabel(c, gridGemCtx, user.id),
+      protectedGridLabel(c, gridGemCtx, user.id), gridStampsOf(c.id),
     );
   });
 
@@ -1159,7 +1159,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
   // this feed saves). A read that fails is null on every item and is named in
   // failedSources; the privacy gates in hydrateGemFeedItem still read an
   // unknown follow as "not following" — they fail closed on it.
-  const [gemReads, allowedRealNameIds] = await Promise.all([
+  const [gemReads, allowedRealNameIds, gemStampsOf] = await Promise.all([
     loadGemPageReads(sc, user.id, gemIds, submitterIds, gemsFailed),
     // ↑ census-media §47. What each field of a Gems item means after this read:
     //   viewerState.hasSaved            true / false, or null — hidden_gem_saves unread
@@ -1176,7 +1176,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     // no claim, so it is left as it was.
     // (Display-name privacy, below, is unchanged.)
     // ─────────────────────────────────────────────────────────────────────────
-    nameVisibilitySet(sc, submitterIds),
+    nameVisibilitySet(sc, submitterIds), loadGemStampStates(sc, gemIds, user.id, gemsFailed), // stats.likeCount, viewerState.hasLiked: null when unread
   ]);
 
   // Resolve safe, privacy-filtered coordinates per gem (exact/approximate/hidden
@@ -1198,7 +1198,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       gem,
       viewerUserId: user.id,
       allowedRealNameIds,
-      savedGemIds: gemReads.saved, followStateUnknown: gemReads.following === null, saveCount: gemReads.saveCounts ? (gemReads.saveCounts.get(gem.id as string) ?? 0) : null, // census-media §47
+      savedGemIds: gemReads.saved, followStateUnknown: gemReads.following === null, saveCount: gemReads.saveCounts ? (gemReads.saveCounts.get(gem.id as string) ?? 0) : null, stamps: gemStampsOf(gem.id as string), // census-media §47
       followedCreatorIds: gemReads.following ?? new Set<string>(),
       submitterProfile: profileMap.get(gem.submitted_by) ?? null,
       resolvedCoords: coordsByGemId.get(gem.id as string) ?? null,
@@ -1705,7 +1705,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
 
   // ── Batch stamp counts for ranking likeCount signal ──────────────────────
   // posts.like_count is no longer updated by the unified stamp write path;
-  // derive likeCount from content_stamps (entity_type='media') instead so
+  // derive likeCount from content_stamps (lib/postStamps.ts) instead so
   // ranking signals stay in sync with the actual stamp table.
   // census-media §47: EXACT — the rows read whole, by key. One unbounded read
   // here was cut at 1,000 rows across up to 200 candidates, so busy posts were
@@ -1713,8 +1713,8 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // posts.like_count. Now: an exact count per candidate (0 when it has none) or,
   // when content_stamps cannot be read, NO like term at all (null) — never the
   // cached counter — with content_stamps named in failedSources.
-  const rankingStampCounts = await batchMap(eligible.map(c => c.id), async ids =>
-    known(await countRowsPerId(sc, "content_stamps", "entity_id", ids, q => q.eq("entity_type", "media")), watchFailed, "content_stamps") ?? new Map<string,number>());
+  const rankingAuthors = new Map(eligible.map(c => [c.id, c.author_id])); const rankingStampCounts = await batchMap(eligible.map(c => c.id), async ids => // without the author's own stamp: nobody lifts their own post
+    known(await countPostStampers(sc, ids, rankingAuthors), watchFailed, "content_stamps") ?? new Map<string,number>());
 
   // ── Build ranking candidates (merge DB signals into candidate shape) ────────
   const rankCandidates: RankingMediaFeedItem[] = eligible.map((c) => {
@@ -1880,7 +1880,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
             .from("content_stamps")
             .select("entity_id")
             .eq("user_id", user.id)
-            .eq("entity_type", "media")
+            .in("entity_type", POST_STAMP_TYPES)
             .in("entity_id", pageIds);
           if (error) { watchFailed.note("content_stamps", error); return null; } for (const r of (data as any[]) ?? []) s.add(r.entity_id as string); // census-media §47: unread is null, never "not stamped"
         } catch (err) { watchFailed.note("content_stamps", err); return null; }
@@ -1910,7 +1910,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // ── Stamp-it, like, save and comment counts ───────────────────────────────
   // census-media §47. Each is EXACT and LIVE, or it is null:
   //   stampItCount  media_stamp_reactions per post
-  //   likeCount     content_stamps (entity_type 'media') per post — the unified like
+  //   likeCount     people who stamped the post, here or on its page (lib/postStamps.ts)
   //   saveCount     post_saves per post — NOT the cached posts.save_count, which
   //                 POST /media/:id/save (this tab's own save) never maintained
   //   commentCount  non-deleted posts_comments per post — NOT the cached comment_count
@@ -1923,7 +1923,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // which is why the rows are read rather than counted server-side.)
   const [stampItRead, likeRead, saveCountRead, commentCountRead] = await Promise.all([
     countRowsPerId(sc, "media_stamp_reactions", "post_id", pageIds),
-    countRowsPerId(sc, "content_stamps", "entity_id", pageIds, (q: any) => q.eq("entity_type", "media")),
+    countPostStampers(sc, pageIds),
     countRowsPerId(sc, "post_saves", "post_id", pageIds),
     countRowsPerId(sc, "posts_comments", "post_id", pageIds, (q: any) => q.is("deleted_at", null)),
   ]);
@@ -2115,7 +2115,7 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
         // Read stamp state from content_stamps (unified write path since Task 3047).
         const s = new Set<string>();
         try {
-          const { data, error } = await sc.from("content_stamps").select("entity_id").eq("user_id", user.id).eq("entity_type", "media").eq("entity_id", id); if (error) { singleFailed.note("content_stamps", error); return null; } // §47
+          const { data, error } = await sc.from("content_stamps").select("entity_id").eq("user_id", user.id).in("entity_type", POST_STAMP_TYPES).eq("entity_id", id); if (error) { singleFailed.note("content_stamps", error); return null; } // §47
           if ((data as any[])?.length) s.add(id);
         } catch (err) { singleFailed.note("content_stamps", err); return null; }
         return s;
@@ -2193,7 +2193,7 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
   // census-media §47: four EXACT HEAD counts (the row reads they replace were cut at 1,000 rows), LIVE (save/comment were the cached columns), each null and named when unread.
   const [stampItN, likeN, saveN, commentN] = await Promise.all([
     exactCount(sc.from("media_stamp_reactions").select("post_id", { count: "exact", head: true }).eq("post_id", id)),
-    exactCount(sc.from("content_stamps").select("entity_id", { count: "exact", head: true }).eq("entity_type", "media").eq("entity_id", id)),
+    countPostStamps(sc, [id]),
     exactCount(sc.from("post_saves").select("post_id", { count: "exact", head: true }).eq("post_id", id)),
     exactCount(sc.from("posts_comments").select("post_id", { count: "exact", head: true }).eq("post_id", id).is("deleted_at", null)),
   ]);
@@ -2473,19 +2473,19 @@ async function verifyMediaAccess(
 router.post("/media/:id/like", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
-  const { user } = auth;
+  const { user, client } = auth;
   const { id } = req.params;
   if (!UUID_RE.test(id)) { sendError(res, "invalid_payload", "Invalid media id"); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   const mediaAccess = await verifyMediaAccess(sc, id, user.id);
   if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { sendError(res, "not_found", "Media item not found"); return; } // census-media §47
-  // Self-like guard: preserve legacy behavior (authors cannot stamp their own media).
-  if (mediaAccess.kind === "post" && (mediaAccess as any).authorId === user.id) {
-    sendError(res, "forbidden", "Cannot like your own content");
-    return;
+  // One's own post: as on its own page, which answers for itself (owner decision, 2027-01-02: one stamp, so one rule).
+  if (mediaAccess.kind === "post" && mediaAccess.authorId === user.id) {
+    const ok = await verifyPostStampAccess(sc, client, user.id, id, res);
+    if (!ok) return;
   }
-  const { stampCount } = await stampEntity(sc, user.id, "media", id);
+  const { stampCount } = await stampEntity(sc, user.id, mediaAccess.kind === "post" ? "post" : "media", id);
   void linkOutcomeSignal(sc, user.id, id, "liked", "route:media_like");
   // §44 "Stamp" — the telemetry signal, which had no producer anywhere in the
   // tree. `like` has been in the batch allow-list (routes/mediaAnalyticsBatch)

@@ -203,8 +203,8 @@ function stampDebug(msg: string, data?: unknown): void {
 export async function stampEntity(
   entityType: string,
   entityId: string,
-): Promise<ApiResult<EntityStampResult>> {
-  return withServiceRequest<ApiResult<EntityStampResult>>(async (request) => {
+): Promise<EntityStampAnswer> {
+  return withServiceRequest<EntityStampAnswer>(async (request) => {
     const token = await request.token(freshToken);
     stampDebug('stampEntity() called', { entityType, entityId, hasToken: !!token, apiBase: apiBase() });
     if (!token) {
@@ -221,19 +221,19 @@ export async function stampEntity(
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         stampDebug('stampEntity() FAILED', body);
-        return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
+        return { ok: false, message: (body as any)?.message ?? `API ${res.status}`, ...unclearStatus(res.status) };
       }
       const data = await res.json().catch(() => null);
       if (!Number.isSafeInteger(data?.stampCount) || data.stampCount < 0 || data.isStamped !== true) {
-        return { ok: false, message: 'Stamp could not be confirmed. Refresh to check its status.' };
+        return { ok: false, message: 'Stamp could not be confirmed. Refresh to check its status.', unclear: true };
       }
       return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: true } };
     } catch (e) {
       stampDebug('stampEntity() THREW', e);
-      return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+      return { ok: false, message: e instanceof Error ? e.message : 'Network error', unclear: true };
     }
 
-  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): EntityStampAnswer => { return { ok: false, message: e instanceof Error ? e.message : 'Network error', unclear: true }; });
 }
 
 /**
@@ -244,8 +244,8 @@ export async function stampEntity(
 export async function unstampEntity(
   entityType: string,
   entityId: string,
-): Promise<ApiResult<EntityStampResult>> {
-  return withServiceRequest<ApiResult<EntityStampResult>>(async (request) => {
+): Promise<EntityStampAnswer> {
+  return withServiceRequest<EntityStampAnswer>(async (request) => {
     const token = await request.token(freshToken);
     if (!token) return { ok: false, message: 'Not authenticated' };
     try {
@@ -258,18 +258,18 @@ export async function unstampEntity(
       );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
+        return { ok: false, message: (body as any)?.message ?? `API ${res.status}`, ...unclearStatus(res.status) };
       }
       const data = await res.json().catch(() => null);
       if (!Number.isSafeInteger(data?.stampCount) || data.stampCount < 0 || data.isStamped !== false) {
-        return { ok: false, message: 'Stamp removal could not be confirmed. Refresh to check its status.' };
+        return { ok: false, message: 'Stamp removal could not be confirmed. Refresh to check its status.', unclear: true };
       }
       return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: false } };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+      return { ok: false, message: e instanceof Error ? e.message : 'Network error', unclear: true };
     }
 
-  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): EntityStampAnswer => { return { ok: false, message: e instanceof Error ? e.message : 'Network error', unclear: true }; });
 }
 
 // ── Collections + catalog browse — TM-social PASS-F09 ─────────────────────────
@@ -378,4 +378,47 @@ export async function getStampCatalog(): Promise<StampBrowseResult<StampCatalogE
       country: d.country ?? null,
     })),
   };
+}
+
+// ── What the server has now (audit A0, 2027-01-02) ─────────────────────────────
+
+/**
+ * `unclear`: the request may have been carried out although no usable answer
+ * came (no connection, a timeout, a server error, an answer that cannot be
+ * read). Absent when the server refused, and when nobody is signed in.
+ */
+export type EntityStampAnswer = { ok: true; data: EntityStampResult } | { ok: false; message: string; unclear?: true };
+
+/** Only a server error leaves open whether the stamp was stored; any other refusal is an answer. */
+const unclearStatus = (status: number): { unclear?: true } => (status >= 500 ? { unclear: true } : {});
+
+/**
+ * GET /stamps/state/:entityType/:entityId
+ * The count and one's own stamp, for a page whose own answer carries neither,
+ * and to learn what became of a stamp whose answer was lost.
+ *
+ * `refused`: this person may not see it, nobody is signed in, or the server is
+ * older than this address. That is no fault, so nothing is drawn as unreadable.
+ */
+export type StampStateAnswer = { ok: true; data: EntityStampResult } | { ok: false; message: string; refused?: true };
+
+export async function readStampState(
+  entityType: string,
+  entityId: string,
+  timeoutMs = 8_000,
+): Promise<StampStateAnswer> {
+  return withServiceRequest<StampStateAnswer>(async (request) => {
+    const token = await request.token(freshToken);
+    if (!token) return { ok: false, message: 'Not authenticated', refused: true };
+    const res = await request.fetch(
+      `${apiBase()}/api/stamps/state/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (!res.ok) return { ok: false, message: `API ${res.status}`, ...([401, 403, 404].includes(res.status) ? { refused: true as const } : {}) };
+    const data = await res.json();
+    if (!Number.isSafeInteger(data?.stampCount) || data.stampCount < 0 || typeof data.isStamped !== 'boolean') {
+      return { ok: false, message: 'The stamp could not be read.' };
+    }
+    return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: data.isStamped } };
+  }, { timeoutMs }).catch((e: unknown): StampStateAnswer => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
 }

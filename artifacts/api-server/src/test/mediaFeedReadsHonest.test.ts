@@ -373,6 +373,21 @@ describe("Gems feed (census-media §47)", () => {
     assert.equal(r.body.failedSources, undefined);
   });
 
+  it("MG4 — a gem's stamps: the people who stamped it and the viewer's own, and null and named when unread", async () => {
+    const gemStamp = (n: number, user_id: string, entity_type = "gem") => ({ id: `gs-${n}`, user_id, entity_type, entity_id: GEM });
+    for (const [own, count] of [[true, 2], [false, 1]] as const) {
+      const data = seed();
+      data.tables.content_stamps = [gemStamp(1, CREATOR), ...(own ? [gemStamp(2, VIEWER)] : [])];
+      use(data);
+      const g = item((await get("/media/gems-feed")).body.items, GEM);
+      assert.deepEqual([g.viewerState.hasLiked, g.stats.likeCount], [own, count]);
+    }
+    use(seed({ failReads: { content_stamps: true } }));
+    const r = await get("/media/gems-feed"), g = item(r.body.items, GEM);
+    assert.deepEqual([r.status, g.viewerState.hasLiked, g.stats.likeCount], [200, null, null]);
+    assert.ok(r.body.failedSources.includes("content_stamps"));
+  });
+
   it("my_trip withholds a destination from a record-only member", async () => {
     const data = seed();
     data.tables.trip_members = [{trip_id:TRIP,user_id:VIEWER,status:"accepted",role:"member",
@@ -600,6 +615,18 @@ describe("Gates, more actions, and ranking (census-media §47)", () => {
     const f = await loggedFeatures();
     assert.equal(f.get(P3)?.socialProof ?? 0, 0, "0 stamps is 0 — the cached like_count (5,000) is not a count");
     assert.ok((f.get(P1)?.socialProof ?? 0) > 0, "control: 1,700 real stamps do carry social proof");
+  });
+
+  it("RK3 — ranking on: the author's own stamp lifts nothing, in either stored form; another person's does", async () => {
+    const lifted = async (user_id: string, entity_type: string) => {
+      const spec = rankedSeed();
+      spec.tables.content_stamps = [{ id: "own-1", user_id, entity_type, entity_id: P3 }];
+      use(spec);
+      assert.equal((await get(WATCH)).status, 200);
+      return ((await loggedFeatures()).get(P3)?.socialProof ?? 0) > 0;
+    };
+    assert.deepEqual([await lifted(CREATOR, "post"), await lifted(CREATOR, "media")], [false, false]);
+    assert.deepEqual([await lifted(VIEWER, "post"), await lifted(VIEWER, "media")], [true, true]);
   });
 
   it("view fatigue counts observed impressions once, excluding serves and later playback outcomes", async () => {

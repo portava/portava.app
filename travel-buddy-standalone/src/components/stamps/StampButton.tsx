@@ -62,7 +62,7 @@ export interface StampButtonProps {
   entityType: string;
   entityId: string;
   initialCount?: number | null; // null = the server could not read it (census-media §47); drawn as the mark
-  initialIsStamped?: boolean;
+  initialIsStamped?: boolean; // left out where the page's own answer has no stamp state: the button then reads it. Never a made-up `false`, which shows a stored stamp as lost
   /**
    * @deprecated No effect. It chose the seal of the stamp that used to fly
    * across the window; kept so existing callers compile.
@@ -108,8 +108,8 @@ export interface StampButtonProps {
 export function StampButton({
   entityType,
   entityId,
-  initialCount = 0,
-  initialIsStamped = false,
+  initialCount,
+  initialIsStamped,
   iconSize = 22,
   iconBoxSize,
   style,
@@ -125,10 +125,10 @@ export function StampButton({
     entityType,
     entityId,
     initialCount,
-    initialIsStamped,
+    initialIsStamped, enabled: !controlledStamp,
   });
   // Drawn as it is. The names are kept from when this was a delayed copy.
-  const { count: visualCount, isStamped: visualIsStamped, isLoading, toggle } = controlledStamp ?? privateStamp;
+  const { count: visualCount, isStamped: visualIsStamped, isLoading, countHidden = false, toggle } = controlledStamp ?? privateStamp;
 
   // ── Local button animation (press bounce + count pop) ────────────────────
   const { buttonStyle, countStyle, playStamp, playUnstamp } = useStampAnimation();
@@ -170,7 +170,7 @@ export function StampButton({
         onPress={handlePress}
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'} accessibilityValue={spokenValue(spokenCount(visualCount))}
+        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'} accessibilityValue={spokenValue(countHidden ? undefined : spokenCount(visualCount))}
         accessibilityState={{ selected: visualIsStamped }} aria-pressed={visualIsStamped}
         disabled={isLoading}
       >
@@ -188,7 +188,7 @@ export function StampButton({
             <StampIcon size={iconSize} active={visualIsStamped} {...(tone === 'onDark' && !visualIsStamped ? { color: color.onInk } : {})} />
           </View>
 
-          {(visualCount === null || visualCount > 0) && (
+          {!countHidden && (visualCount === null || visualCount > 0) && (
             <Animated.View style={countStyle as AnimatedStyle<ViewStyle>}>
               <Text
                 style={tone === 'onDark' ? [s.count, onDark.count] : [s.count, visualIsStamped && s.countActive]}

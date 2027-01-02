@@ -290,8 +290,8 @@ function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
             <StampButton
               entityType="buddy_profile"
               entityId={buddy.userId}
-              initialCount={0}
-              initialIsStamped={false}
+              // The page's own answer has no stamp state, so the button
+              // reads the count and the viewer's stamp itself.
               iconSize={20}
               tone="onDark"
               style={styles.navBtn}
