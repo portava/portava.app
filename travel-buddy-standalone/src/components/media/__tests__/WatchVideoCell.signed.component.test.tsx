@@ -69,6 +69,26 @@ it('says "Video unavailable" when it gets no signature, and asks again when some
   expect([mockAsked.length, player(), unavailable()]).toEqual([2, SIGNED, false]);
 });
 
+it('asks again on the first arrival when the request made one swipe ahead got no signature, and only once', async () => {
+  mockAnswer = refuses; // offline for a moment, while the video before it is still playing
+  const view = await render(cell(MOV, { open: false, signAhead: true }));
+  await settle();
+  expect([mockAsked.length, player()]).toEqual([1, null]);
+  mockAnswer = signs;
+  await view.rerender(cell(MOV));
+  await settle();
+  expect([mockAsked.length, player(), unavailable(), gone.mock.lastCall?.[0]]).toEqual([2, SIGNED, false, false]);
+});
+
+it('does not ask over and over when the answer on arrival is a refusal too', async () => {
+  mockAnswer = refuses;
+  const view = await render(cell(MOV, { open: false, signAhead: true }));
+  await settle();
+  await view.rerender(cell(MOV));
+  for (let i = 0; i < 5; i += 1) await settle();
+  expect([mockAsked.length, player(), unavailable()]).toEqual([2, null, true]);
+});
+
 it('asks one swipe ahead, and not for a video that is further away', async () => {
   const view = await render(cell(MOV, { open: false }));
   await settle();

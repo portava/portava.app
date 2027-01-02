@@ -134,30 +134,33 @@ export function StampButton({
   const { buttonStyle, countStyle, playStamp, playUnstamp } = useStampAnimation();
 
   // Closes the gap between a press and the render that shows `isLoading`: two
-  // presses in one frame are one intent, so one request and one cue.
-  const pressing = useRef(false);
+  // presses in one frame are one intent, so one request and one cue. It holds
+  // the item it was pressed for, so a reused button is free for the next item.
+  const item = `${entityType}:${entityId}`;
+  const pressing = useRef<string | null>(null);
 
   // ── Press handler ─────────────────────────────────────────────────────────
   const handlePress = useCallback(() => {
     // Only THIS item's own request holds the button. Nothing any other item
     // does, and no animation, can swallow a press here.
-    if (isLoading || pressing.current) return;
-    pressing.current = true;
+    if (isLoading || pressing.current === item) return;
+    pressing.current = item;
+    const release = () => { if (pressing.current === item) pressing.current = null; };
     const adding = !visualIsStamped;
 
     // The lock is released whatever becomes of the request, and also when a
     // controller refuses on the spot: the button can never stay locked.
     try {
-      void Promise.resolve(toggle()).finally(() => { pressing.current = false; });
+      void Promise.resolve(toggle()).finally(release);
     } catch {
-      pressing.current = false;
+      release();
       return;
     }
     adding ? playStamp() : playUnstamp();
 
     if (!adding) return; // a removal is quiet
     if (onLocalBurst) onLocalBurst(); else stampHaptic();
-  }, [isLoading, visualIsStamped, toggle, playStamp, playUnstamp, onLocalBurst]);
+  }, [isLoading, item, visualIsStamped, toggle, playStamp, playUnstamp, onLocalBurst]);
 
   // ── Render ────────────────────────────────────────────────────────────────
 

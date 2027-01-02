@@ -52,18 +52,19 @@ export function useWatchStamp(item: MediaFeedItem): UseWatchStampReturn {
 
   const { buttonStyle, playStamp, playUnstamp } = useStampAnimation();
   const stampGroupRef = useRef<View | null>(null);
-  // Two presses in one frame are one intent (see StampButton).
-  const pressing = useRef(false);
+  // Two presses in one frame are one intent, for the item they were made on (see StampButton).
+  const pressing = useRef<string | null>(null);
 
   const handleStampPress = useCallback(() => {
-    if (stampLoading || pressing.current) return;
-    pressing.current = true;
+    const id = item.id;
+    if (stampLoading || pressing.current === id) return;
+    pressing.current = id;
     const adding = !isStamped;
     adding ? playStamp() : playUnstamp();
-    void toggle().finally(() => { pressing.current = false; });
+    void toggle().finally(() => { if (pressing.current === id) pressing.current = null; });
     // The rail answers in place: bounce, fill, count and one haptic. A removal is quiet.
     if (adding) stampHaptic();
-  }, [stampLoading, isStamped, toggle, playStamp, playUnstamp]);
+  }, [stampLoading, item.id, isStamped, toggle, playStamp, playUnstamp]);
 
   const addFromDoubleTap = useCallback((): StampAddOutcome => {
     const outcome = add();

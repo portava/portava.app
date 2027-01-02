@@ -660,7 +660,7 @@ It also stops when a rule that a migration retires is still there: 4468 takes th
 
 It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 
-[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4472. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
+[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4501. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
 
 ## Rollback
 

@@ -31,7 +31,7 @@
 |---|---|---|---|---|---|---|
 | 1 | `src/components/ShareSheet.tsx:228` | Post share sheet → "Share Post" | post | ShareSheet | `Share.share` with `https://travelbuddy.app/posts/{id}`; iOS also sets `url` | UniversalShareSheet external action |
 | 2 | `app/post/[id].tsx:303` | Post detail header | post | inline `handleShare` | `Linking.createURL('post/{id}')` — **expo deep link, not a web URL**; no ShareSheet | route through UniversalShareSheet |
-| 3 | `src/components/PulseFeedCard.tsx:96` | Pulse feed card | post | inline `sharePost` | hardcoded `travelbuddy.app/posts/{id}`; bypasses ShareSheet **and** `recordShare` | UniversalShareSheet |
+| 3 | `src/components/PulseFeedCard.tsx:97` | Pulse feed card | post | inline `sharePost` | hardcoded `travelbuddy.app/posts/{id}`; bypasses ShareSheet **and** `recordShare` | UniversalShareSheet |
 | 4 | `app/trip/[id].tsx:232` | Trip detail | trip | inline | `createInviteLink()` → `travelbuddy://invite/{token}`, else `https://travelbuddy.app/trips/{id}` | UniversalShareSheet (invite-link variant) |
 | 5 | `app/event/[id].tsx:518` | Event detail | event | inline | `shareEvent()` → server `shareUrl`, else `travelbuddy.app/event/{id}` | UniversalShareSheet |
 | 6 | `app/media-viewer/[id].tsx:680` | Media viewer | media | inline | `Share.share({message:'Check this out on Portava!'})` — **no URL at all**; then `recordMediaShare(id,'native')` | UniversalShareSheet |
@@ -51,7 +51,7 @@
 
 | # | file:line | Surface | Entity | What it does | Proposed |
 |---|---|---|---|---|---|
-| 18 | `src/components/HighlightViewer.tsx:808` | Highlight viewer | highlight | since 2026-12-24 fetches the file first and hands it over as `highlight.jpg`, `.png`, `.mp4` or `.mov` (`src/services/highlightShare.ts`, `src/services/highlightShareDevice.ts:93`): a picture is written anew, and a video keeps only its picture and sound, without what the camera noted beside them about place and time (`src/lib/media/mediaBytes.ts`); says why when it cannot | UniversalShareSheet file branch |
+| 18 | `src/components/HighlightViewer.tsx:821` | Highlight viewer | highlight | since 2026-12-24 fetches the file first and hands it over as `highlight.jpg`, `.png`, `.mp4` or `.mov` (`src/services/highlightShare.ts`, `src/services/highlightShareDevice.ts:93`): a picture is written anew, and a video keeps only its picture and sound, without what the camera noted beside them about place and time (`src/lib/media/mediaBytes.ts`); says why when it cannot | UniversalShareSheet file branch |
 | — | `usePassportShare.ts:76`, `useStampShare.ts:106` | Android image branch of #11/#14 | — | `ExpoSharing` | folded into #11/#14 |
 
 ### Clipboard copy-a-URL
@@ -83,7 +83,7 @@
 
 ### Icon-only entry points that route into the above
 
-`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:817`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
+`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:830`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
 
 Two non-share uses: `PostOwnerMenu.tsx:255` (a *sharing-permission toggle*, not a share action) and `app/gems/share-icon-preview.tsx` (dev-only preview route).
 
@@ -311,7 +311,7 @@ Worth noting as precedent: `app/review/[entityType]/[entityId].tsx` already esta
 | file:line | Builds |
 |---|---|
 | `src/components/ShareSheet.tsx:80` | `` `https://travelbuddy.app/posts/${postId}` `` (`postPermalink`) |
-| `src/components/PulseFeedCard.tsx:94` | `` `https://travelbuddy.app/posts/${item.id}` `` |
+| `src/components/PulseFeedCard.tsx:95` | `` `https://travelbuddy.app/posts/${item.id}` `` |
 | `src/components/map/MapEntityActionRow.tsx:226` | `` `https://travelbuddy.app${detailPath}` `` |
 | `app/trip/[id].tsx:230` | `` `https://travelbuddy.app/trips/${id}` `` (fallback when invite-link creation fails) |
 | `app/event/[id].tsx:516` | `` `https://travelbuddy.app/event/${event.id}` `` (fallback when `shareEvent()` returns no `shareUrl`) |

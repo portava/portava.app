@@ -6517,7 +6517,7 @@ faked network), not production.
 3. **A refused report was thanked as sent** (view and react).
    - `reportHighlight` resolves `{ok:false}` and never rejects. The viewer chained `.then(() => 'Reported')`.
    - It now says so. Since 2026-12-26 the viewer opens the report sheet of the app, which thanks only for a confirmed report (`travel-buddy-standalone/src/components/ReportSheet.tsx:153#Could not submit report`).
-   - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:441#typeof serverCount === 'number'`).
+   - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:448#typeof serverCount === 'number'`).
 4. **"0 viewers / No views yet." from a failed read** (view and react).
    - The owner's viewers sheet now shows an error with Try again (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:41#else setFailed(true)`).
    - It also drops a late answer for the previous Highlight (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:39#if (stale) return`).

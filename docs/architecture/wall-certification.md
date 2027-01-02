@@ -194,7 +194,7 @@ ahead of the scroll.
 
 This should not be credited as an implementation of the specified behaviour. The
 codebase demonstrates it knows the difference —
-`components/media/WatchFeedList.tsx:503-512` implements real poster prefetch
+`components/media/WatchFeedList.tsx:511-520` implements real poster prefetch
 ("preload upcoming items", next 2 on active-index change via `Image.prefetch`).
 The Wall does not use it.
 

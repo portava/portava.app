@@ -207,4 +207,15 @@ describe('StampButton — the state is not the animation\'s to keep', () => {
     expect(selected(r)).toBe(false);
     expect(r.getByText('3')).toBeTruthy();
   });
+  // Review of the join, 2027-01-02: a button that is given another item must not wait for the request of the item before it.
+  it('a request that is still open for one item does not hold the button for the next one', async () => {
+    const asked: string[] = [];
+    const held = (id: string) => ({ count: 3, isStamped: false, isLoading: false, toggle: () => { asked.push(id); return new Promise<{ isStamped: boolean; count: number | null }>(() => {}); } });
+    const r = await render(<StampButton entityType="post" entityId="one" controlledStamp={held('one')} />);
+    await act(async () => { fireEvent.press(r.getByRole('button')); fireEvent.press(r.getByRole('button')); });
+    expect(asked).toEqual(['one']); // two presses on one item are still one request
+    await r.rerender(<StampButton entityType="post" entityId="two" controlledStamp={held('two')} />);
+    await act(async () => { fireEvent.press(r.getByRole('button')); });
+    expect(asked).toEqual(['one', 'two']);
+  });
 });

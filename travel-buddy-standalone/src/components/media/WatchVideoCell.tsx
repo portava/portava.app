@@ -106,10 +106,10 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
     const [captioned, setCaptioned] = useState(shouldPlay), inFront = isViewable && playbackEligible && layer.allowed;
     if (shouldPlay ? !captioned : captioned && !inFront) setCaptioned(shouldPlay);
     // A private film is signed first, as in the grid and the feed, and only the signed address reaches the player.
-    // One that got no signature rests while it is out of sight, so coming back asks again.
+    // One that got no signature rests while it is out of sight. Whoever comes to it then asks again, once: on a return, and on the first visit too.
     const [resting, setResting] = useState(false);
-    const { resolved } = useHydratedMedia(isViewable || (signAhead && !resting) ? [videoUrl] : []), film = playbackUriState(videoUrl, resolved);
-    useEffect(() => { setResting(!isViewable && film.state === 'unavailable'); }, [isViewable]); // eslint-disable-line react-hooks/exhaustive-deps
+    const { resolved } = useHydratedMedia((isViewable || signAhead) && !resting ? [videoUrl] : []), film = playbackUriState(videoUrl, resolved);
+    useEffect(() => { if (film.state === 'unavailable') setResting(true); }, [isViewable]); useEffect(() => { if (isViewable && resting) setResting(false); }, [isViewable, resting]); // eslint-disable-line react-hooks/exhaustive-deps
     const playback = useAdaptivePlayback(captionSource ?? videoUrl, film.state === 'ready' ? film.uri : '', shouldPlay), hasHardFailed = failed !== NOTHING_FAILED && failed === playback.source, giveUp = () => setFailed(playback.source);
     const dubbing = useMediaDubbingSession({ source: captionSource ?? videoUrl, active: shouldPlay && !hasHardFailed,
       controller, controlSource: { shouldPlay, isMuted, volume: 1, rate: 1 } });
