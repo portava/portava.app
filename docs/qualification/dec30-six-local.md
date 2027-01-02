@@ -1337,6 +1337,12 @@ scheduling. The [test procedure](ios-uploads/README.md#recover-expired-upload-li
 still requires delivery and publication while locked. Production upload
 code and server settings were unchanged.
 
+After unlock, Rumazi Test confirmed removal of the generated video.
+Settings showed Low Power Mode off and Auto-Lock set to Never. The
+clean test build 60 opened at Sign In. Regular Rumazi retained its
+version, build and installation path. The private services stopped
+without publishing the post.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
