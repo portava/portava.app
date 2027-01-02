@@ -782,17 +782,17 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD275 | Thumbnail generation | **W** | Server-side thumbnails exist for **images only**: `lib/mediaProcessing.ts:15-16,18-22` — *"Dimensions, thumbnails and pHash remain image-only."* `media_assets.thumbnail_path` exists for video and no writer fills it; `WatchVideoCell.tsx:217#buffering` shows a poster *"while buffering"* from a client-supplied URL. |
+| MD275 | Thumbnail generation | **W** | Server-side thumbnails exist for **images only**: `lib/mediaProcessing.ts:15-16,18-22` — *"Dimensions, thumbnails and pHash remain image-only."* `media_assets.thumbnail_path` exists for video and no writer fills it; `WatchVideoCell.tsx:235#buffering` shows a poster *"while buffering"* from a client-supplied URL. |
 | MD276 | Duration metadata | **W** | `0191:23` `duration_ms` exists and is client-declared — the server never probes a video (no ffmpeg, `mediaProcessing.ts:18-19`), so duration is whatever the uploader said. `2089_media_assets_ready_requires_dimensions.sql` constrains dimensions, not duration. |
-| MD277 | Adaptive playback | **N** | At the census baseline no HLS/DASH ladder was verified. `WatchVideoCell.tsx:205#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
-| MD278 | Mute state | **C** | `WatchFeedList.tsx:565#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:210#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:327`. |
+| MD277 | Adaptive playback | **N** | At the census baseline no HLS/DASH ladder was verified. `WatchVideoCell.tsx:223#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
+| MD278 | Mute state | **C** | `WatchFeedList.tsx:565#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:228#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:327`. |
 | MD279 | Seek | **C** | `WatchFeedList.tsx:329#const scrubGesture = useMemo(` supplies pan-to-seek; `WatchFeedList.tsx:347#if (now - lastSeekRef.current >= 80 && durationMsRef.current)` throttles seeks to ≈12 fps and `WatchFeedList.tsx:360#?.setPositionAsync(scrubProgressRef.current * durationMsRef.current)` issues a final exact seek. |
 | MD280 | Captions | **N** | No caption/subtitle/`textTrack` anywhere in the client. |
 | MD281 | Upload resume / retry | **N** | `src/services/media.ts:153` `uploadMedia` is a single `fetch` POST to `/api/media/upload` (`:199`) with no chunking, no range, no resume token and no retry loop. The postcard transport (`lib/mediaPipeline.ts:14-19`) gives progress and cancellation, not resume. |
 | MD282 | Compression / transcoding | **N** | `lib/mediaProcessing.ts:18-19` — *"Videos are NOT transcoded here (no ffmpeg in this tier) — they are sniffed and size-capped only; that limitation is documented, not hidden."* Images are re-encoded and capped; video is not. |
 | MD283 | Moderation | **C** | `media_assets.moderation_status`, `post_media_moderation_ledger`, `routes/adminMedia.ts` — the same pipeline for video as for images. |
 | MD284 | Background upload | **N** | No background task, no `expo-task-manager` upload registration, no queue. `uploadMedia` runs in the foreground and dies with the screen. |
-| MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:127#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:230#isBuffering` distinguishes buffering from failure. |
+| MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:132#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:248#isBuffering` distinguishes buffering from failure. |
 | MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:116,158` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:661#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The compliant alternative exists and is dark. |
 
 ### §38 Search
@@ -2667,7 +2667,7 @@ decision with a cost, not a code change, and should be recorded as such.
 | --- | --- |
 | MD275 | A writer filling `media_assets.thumbnail_path` for video. The column exists. |
 | MD276 | A server-side probe of the container. Duration is whatever the uploader declared. |
-| MD277 | An HLS/DASH manifest. `WatchVideoCell.tsx:205#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
+| MD277 | An HLS/DASH manifest. `WatchVideoCell.tsx:223#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
 | MD280 | A caption/subtitle track on the asset and a `textTrack` on the player. |
 | MD281 · MD284 | A chunked/resumable upload with a resume token, and a background task registration. `uploadMedia` is a single foreground `fetch`. |
 | MD282 | Transcoding. Images are already re-encoded and capped; video is not. |
@@ -7408,8 +7408,8 @@ own formulas, and the test then measured each chosen value independently.
 | Backing under the left column (name, handle, follow, caption, hashtags, chips, audio, featured badge, verified mark, quick actions) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:269#<WordsShade left={space.lg}`, `travel-buddy-standalone/src/components/media/WordsShade.tsx:14#WORDS_SHADE = ['rgba(20,20,22,0.74)'` | 0.71; since the December 2026 redesign a shade, no box, 0.74 | 12 pairs, each at 1.00 before; tightest after: featured badge 4.54, now 4.80 |
 | Backing under the action rail (since the December 2026 redesign each button stands on its own glass); idle stamp icon white (it was the shared StampIcon's `mute`) | `travel-buddy-standalone/src/components/media/railGlass.ts:19#backgroundColor: 'rgba(20,20,22,0.62)',`, `travel-buddy-standalone/src/components/media/railGlass.ts:22#buttonOn: { backgroundColor: 'rgba(20,20,22,0.82)' },`, `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:401#color={stampVisualIsStamped ? color.signal : '#fff'}` | 0.80; now 0.62, stamped or saved 0.82 | 6 pairs at 1.00 before; tightest after: saved bookmark (`signal`) 3.11, now 3.21 |
 | Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:569#backgroundColor: 'rgba(20,20,22,0.62)',` | 0.58; 0.62 since the December 2026 redesign | 1.00 → 4.62, now 5.14 |
-| Video cell failure overlay (a badge since the December 2026 redesign) | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:260#backgroundColor: 'rgba(20,20,22,0.71)',` | 0.71 | 3.34 → 4.59, now 7.09 |
-| Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:232#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:273#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
+| Video cell failure overlay (a badge since the December 2026 redesign) | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:278#backgroundColor: 'rgba(20,20,22,0.71)',` | 0.71 | 3.34 → 4.59, now 7.09 |
+| Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:250#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:291#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
 | Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:763#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
 | Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:795#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
 | Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:827#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
@@ -17181,10 +17181,10 @@ EXTERNAL column names before it can be C. **No row moves to C.**
     `artifacts/api-server/src/routes/index.ts:448#router.use(createMediaAdaptiveRouter(sc => createConfiguredAdaptiveRuntime(sc)));`.
   - Both shared players hand the master playlist to the native player
     (`travel-buddy-standalone/src/services/media/adaptive.ts:19#return { uri: result.manifestUrl, headers: { Authorization:`;
-    `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:108#const playback = useAdaptivePlayback(captionSource ?? videoUrl, videoUrl, shouldPlay)`;
+    `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:113#const playback = useAdaptivePlayback(captionSource ?? videoUrl, film.state`;
     `travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx:139#const playback = useAdaptivePlayback(captionSource ?? uri, playbackUri);`).
     AVPlayer and ExoPlayer choose the rung; a ladder failure falls back to the original
-    (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:148#if (playback.rejectAdaptive()) return;`).
+    (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:153#if (playback.rejectAdaptive()) return;`).
   - **Still wrong:**
     - `media_transcoder_enabled` (3357) is seeded OFF
       (`travel-buddy-standalone/src/hooks/useAdaptivePlayback.ts:12#const enabled = useFeatureFlags().isEnabled('media_transcoder_enabled')`);
@@ -18521,7 +18521,7 @@ It was added by a second check on the same day.
 
 ### Rows whose reason is out of date, and which keep their verdict
 
-- MD285 (line 795, C). A video that fails once says "Video unavailable" at once, and its source is tried again each time somebody comes back to it or its address changes (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:112#if (isViewable) setFailed(NOTHING_FAILED);`). It no longer stops for good.
+- MD285 (line 795, C). A video that fails once says "Video unavailable" at once, and its source is tried again each time somebody comes back to it or its address changes (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:117#if (isViewable) setFailed(NOTHING_FAILED);`). It no longer stops for good.
 - MD407 (line 980, C). Media freshness still cannot be "live". The grid has one mark that does not come from it: a small dot that pulses beside the number of events that are on now (`travel-buddy-standalone/src/components/media/roamWeave.ts:86#live: true`, `travel-buddy-standalone/src/components/media/RoamNowLine.tsx:22#{live ? <LiveDot /> : null}`). It follows the times that the hosts gave, and an event without an end counts as on for one hour. It says nothing about a photo or a video.
 - MD415 (line 3345, C). The coloured outline is drawn in every state. The glow beside it is set in the styles, but the card cuts off what lies outside its edge (`travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:103#overflow: 'hidden', backgroundColor: '#15201C', elevation: 2 },`), and on an iPhone a shadow lies there. The requirement is a glow or an outline, so the row holds.
 - MD414 (line 992, C). The button that adds a gem still carries the gem icon. On the cards of the gems page the small diamond is rarer since the redesign: with a photo only the wide card draws it, and a tile draws it only when it has no photo (`travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:77#{variant === 'row' && gem.imageUrl ?`). The row holds, by less than before.
@@ -18622,3 +18622,13 @@ data unavailable. Publication followed renewal by 6.537 seconds. The test in
 `travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts`
 covers a full batch of HTTP 400 responses. MD284 stays W pending the
 remaining device and OS combinations in §37.3.
+
+## Uploaded videos play in Watch and in the viewer, 2 January 2027
+
+An uploaded video is stored as a bare `post-media/` reference (`artifacts/api-server/src/lib/media/storageBackedPostMedia.ts:343#public_url: u.bareKey`), which no player can load. The grid and the feed asked for a signed address. Watch and the media viewer did not, so Watch said "Video unavailable" and the viewer showed the poster only. The repair follows the open pull request 808.
+
+- Watch signs the video that is open and its two neighbours, and only the signed address reaches the player (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:111#useHydratedMedia(isViewable`). A video without a signature asks again when somebody comes back to it.
+- The viewer does the same for its page (`travel-buddy-standalone/app/media-viewer/[id].tsx:439#film = playbackUriState(mediaUrl, resolved)`).
+- Grid sessions are UUIDs now (`travel-buddy-standalone/src/hooks/useGridFeed.ts:81#newSlot(newClientEventId())`). The server replaced the earlier ids, and the client refuses an answer that carries another id, so the grid failed to load.
+
+The tests use a stand-in for the signing request and for the player. Nothing was run on a phone. No row moves.

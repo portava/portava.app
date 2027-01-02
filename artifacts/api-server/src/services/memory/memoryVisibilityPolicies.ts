@@ -38,7 +38,7 @@
  */
 import { readFlagState } from "../../lib/capability/schemaCapability.js";
 import {
-  isMemoryLocationPrecision,
+  isMemoryLocationPrecision, publicationPrecision,
   stricterPrecision,
   type MemoryLocationPrecision,
 } from "../../lib/memoryLocationPrecision.js";
@@ -227,4 +227,19 @@ export async function clearOwnerPolicy(
     .select("owner_id");
   if (error) return { ok: false, reason: "unavailable", detail: error.message ?? "the policy delete failed" };
   return { ok: true, value: { audience, cleared: Array.isArray(data) && data.length > 0 } };
+}
+
+/**
+ * `row` with `location_precision` replaced by the rung a NON-OWNER is served: the stricter
+ * of the Memory's own §10 rung (read under `precisionClamp`, exactly as `publicationPrecision`
+ * reads it) and its owner's ceiling for the Memory's audience. Hand the result to
+ * `memoryPlaceLabelsForNonOwner(row, true)` / `publicationPrecision(row, true)`: with the clamp
+ * on, the composed value is what they read. An unreadable ceiling is `hidden` (audienceCeilingFor).
+ */
+export function rowAtNonOwnerRung<T extends { owner_id?: unknown; visibility?: unknown; location_precision?: unknown }>(
+  row: T,
+  precisionClamp: boolean,
+  ceilings: AudienceCeilings | undefined,
+): T & { location_precision: MemoryLocationPrecision } {
+  return { ...row, location_precision: withAudienceCeiling(publicationPrecision(row, precisionClamp), ceilings, row) };
 }

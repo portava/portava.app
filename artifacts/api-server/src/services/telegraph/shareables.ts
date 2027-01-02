@@ -47,7 +47,7 @@ import { decodeObjectReference } from "./objectReference.js"; import { meetupEnt
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
-import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
+import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { loadAudienceCeilings, rowAtNonOwnerRung } from "../memory/memoryVisibilityPolicies.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; import { closedToVisitors } from "../../domain/trips/invariants/tripStatus.js"; // the hour without a zone it does not have
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
@@ -659,7 +659,7 @@ const loadMemory: Loader = async (client, id, viewerId) => {
   // gate or the row's label cannot be read (lib/memoryLocationPrecision.ts).
   const city = mine
     ? ((r.location_city as string) ?? null)
-    : memoryPlaceLabelsForNonOwner(r, precisionClampApplies(precisionGate)).city;
+    : memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(r, precisionClampApplies(precisionGate), await loadAudienceCeilings(client, [r])), true).city; // never finer than the owner's ceiling for the Memory's audience (H33)
   return {
     state: AVAILABLE(String(r.state)),
     projection: proj(

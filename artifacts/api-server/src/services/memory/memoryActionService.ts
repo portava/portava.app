@@ -65,7 +65,7 @@ import {
   loadGemPlaceContext,
   type LocationVisibilityTier,
 } from "../../lib/mediaLocationVisibility.js";
-import { publicationPrecision } from "../../lib/memoryLocationPrecision.js";
+import { publicationPrecision } from "../../lib/memoryLocationPrecision.js"; import { loadAudienceCeilings, withAudienceCeiling } from "./memoryVisibilityPolicies.js";
 import {
   asHistoricalFact,
   currentWorldReading,
@@ -422,8 +422,8 @@ export async function mayDiscloseVenue(
   if (viewerId === memory.owner_id) return { ok: true };
   // An unreadable gate is not "the owner chose a coarse rung": nobody knows.
   // It is a could-not-check, never presented as a refusal (finding 5).
-  if (precisionGate === "unreadable") return { ok: false, reason: "PRIVACY_UNREADABLE" };
-  const rung = publicationPrecision(memory, precisionGate === "on");
+  if (precisionGate === "unreadable") return { ok: false, reason: "PRIVACY_UNREADABLE" }; const ceilings = await loadAudienceCeilings(sc, [memory]); if (ceilings.state === "unreadable") return { ok: false, reason: "PRIVACY_UNREADABLE" };
+  const rung = withAudienceCeiling(publicationPrecision(memory, precisionGate === "on"), ceilings, memory); // never finer than the owner's ceiling for the Memory's audience (H33)
   if (rung !== "exact" && rung !== "venue") return { ok: false, reason: "PLACE_WITHHELD_BY_OWNER" };
   const gem = await deps.restrictiveGemCeiling(sc, place);
   if (!gem.determined) return { ok: false, reason: "PRIVACY_UNREADABLE" };

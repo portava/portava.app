@@ -8021,7 +8021,7 @@ Lane N7's section, appended after lane R's §AE under the same label, is renumbe
   So with the gate on, an owner's `country` or `hidden` rung was ignored on both, and with the gate unreadable nothing clamped. Both now do four things:
   - read the gate through `readMemoryPrecisionGate`;
   - name `location_precision` only when the gate is definitely on (`artifacts/api-server/src/services/telegraph/shareables.ts:619#const precisionGate = await readMemoryPrecisionGate(client);`, `artifacts/api-server/src/routes/wellKnownShare.ts:573#const precisionGate = await readMemoryPrecisionGate(sc);`);
-  - take their words from `memoryPlaceLabelsForNonOwner(row, precisionClampApplies(gate))` (`artifacts/api-server/src/services/telegraph/shareables.ts:662#memoryPlaceLabelsForNonOwner(r, precisionClampApplies(precisionGate)).city`, `artifacts/api-server/src/routes/wellKnownShare.ts:580#const place = memoryPlaceLabelsForNonOwner`). That helper applies the stricter of the owner's rung and the gem ceiling, exactly as `protectMemoryRow` does;
+  - take their words from `memoryPlaceLabelsForNonOwner(row, precisionClampApplies(gate))` (`artifacts/api-server/src/services/telegraph/shareables.ts:662#memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(r, precisionClampApplies(precisionGate)`, `artifacts/api-server/src/routes/wellKnownShare.ts:580#const place = memoryPlaceLabelsForNonOwner`). That helper applies the stricter of the owner's rung and the gem ceiling, exactly as `protectMemoryRow` does;
   - clamp to no city and no country when the gate is unreadable, or when the label is absent, null or off the ladder.
 
   Nothing changes for the owner's own card, or when the gate is definitely off. Cases: `artifacts/api-server/src/test/telegraphShareReadGates.test.ts:850#a Memory's city takes the §10 precision gate` (seven), including `artifacts/api-server/src/test/telegraphShareReadGates.test.ts:879#gate UNREADABLE: the card still resolves`. The share-landing-page suite adds five more, and the helper's own suite four, one of which pins that no gem sensitivity is stricter than the ceiling the helper assumes. Mutants P1–P5, W1, W2, L1 and G1 are killed. W3 (the preview's row-read error ignored) survives as an equivalent: supabase-js returns `data: null` with every error, so the absent-row branch already answers it. No row here grades these two surfaces. `compass/MemoryCompassTools.ts` still serves `location_city`/`location_country` to non-owners without the rung, and says so itself; that file is Compass's, so it is recorded here and not changed.
@@ -10451,3 +10451,16 @@ Nothing was run on a device or in production for this review.
 - Line 4210. The countries of My World are no longer a tile but a figure on its cover (`travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx:290#countWord(shown.totalCountries, 'Countries')`). It is still the other number that line describes.
 - Lines 9161, 9210 and 9327. On the Memory page the first photo now fills the top, and the remaining photos stand alone or in pairs. A video, a kept post and a photo with a caption always stand alone, so the owner's video segments and the captions are still shown (`travel-buddy-standalone/app/memory/[id].tsx:75#isPhotoItem(items[end]!) && !items[end]!.caption`). "Remember this together" and "Do not resurface" stand below the photos, each with the same access as before.
 - The editor of a Memory has its Save button at the foot, and a person who is signed out is offered to sign in on the Memory page. No row described either.
+
+## The owner's ceiling reaches four more places, 2 January 2027
+
+H33 above says that place words outside `routes/memories.ts` do not ask for the owner's ceiling per audience. Four places ask for it now. The code comes from the open pull request 800.
+
+- The preview of a shared link (`artifacts/api-server/src/routes/wellKnownShare.ts:580#const place = memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(`).
+- The Memory card in Telegraph (`artifacts/api-server/src/services/telegraph/shareables.ts:662#memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(`).
+- The Memory tools of Compass (`artifacts/api-server/src/compass/MemoryCompassTools.ts:190#const atRung = rowAtNonOwnerRung(withRung, clamp, ceilings);`).
+- The venue in the action menu (`artifacts/api-server/src/services/memory/memoryActionService.ts:426#const rung = withAudienceCeiling(`).
+
+A ceiling that cannot be read hides the place. In the action menu it is a check that failed, not a choice of the owner.
+
+Still open: the public Compass graph takes its city and country words from the Memory's own precision (`artifacts/api-server/src/compass/CompassGraphEngine.ts:972#const words = memoryPlaceLabelsForNonOwner(r, memoryClamp);`), and the client still has no screen that sets a ceiling. H33 stays W, and no count moves.

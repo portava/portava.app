@@ -54,7 +54,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { resolveProfileVisibility } from "../lib/profileVisibility.js"; import { readStampPresenceView } from "../services/passport/stampPresenceView.js";
-import { nameVisibleFor } from "../lib/publicIdentity.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../lib/memoryLocationPrecision.js"; // §10 on the Memory preview (lane R, 2026-10-07)
+import { nameVisibleFor } from "../lib/publicIdentity.js"; import { loadAudienceCeilings, rowAtNonOwnerRung } from "../services/memory/memoryVisibilityPolicies.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../lib/memoryLocationPrecision.js"; // §10 on the Memory preview (lane R, 2026-10-07)
 
 const router = Router();
 
@@ -577,7 +577,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (error || !data) return null;
       if (data.state !== "published" || data.visibility !== "public") return null;
       if ((await refusedOwners(sc, null, [data.owner_id], undefined, "memory link")).size > 0) return null; // the owner's account
-      const place = memoryPlaceLabelsForNonOwner(data, precisionClampApplies(precisionGate));
+      const place = memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(data, precisionClampApplies(precisionGate), await loadAudienceCeilings(sc, [data])), true); // never finer than the owner's ceiling for `public` (H33)
       const where = joinPlace(place.city, place.country);
       const name = clamp(data.title, 60) || clamp(data.caption, 60);
       return {

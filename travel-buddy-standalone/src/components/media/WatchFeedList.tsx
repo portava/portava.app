@@ -74,7 +74,7 @@ interface CellWrapperProps {
   stage: Stage;
   sessionId?: string;
   item: MediaFeedItem;
-  isActive: boolean;
+  isActive: boolean; signAhead: boolean;
   observed: boolean;
   playbackEligible: boolean;
   isMuted: boolean;
@@ -94,7 +94,7 @@ const CellWrapper = React.memo(function CellWrapper({
   stage,
   sessionId,
   item,
-  isActive,
+  isActive, signAhead,
   observed,
   playbackEligible,
   isMuted,
@@ -387,7 +387,7 @@ const CellWrapper = React.memo(function CellWrapper({
         videoUrl={item.videoUrl}
         posterUrl={item.posterUrl}
         isActive={effectiveActive}
-        isViewable={isActive}
+        isViewable={isActive} signAhead={signAhead}
         playbackEligible={playbackEligible}
         isMuted={isMuted}
         onProgress={handleProgress}
@@ -658,7 +658,7 @@ export function WatchFeedList({
         stage={stage}
         sessionId={sessionId}
         item={item}
-        isActive={visible !== null && index === activeIndex}
+        isActive={visible !== null && index === activeIndex} signAhead={Math.abs(index - activeIndex) === 1}
         observed={visible?.index === index && visible.key === item.id}
         playbackEligible={playback.playbackEligible}
         isMuted={isMuted}

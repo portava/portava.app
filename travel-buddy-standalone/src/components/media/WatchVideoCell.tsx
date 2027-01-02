@@ -66,7 +66,7 @@ export interface WatchVideoCellProps {
   captionSource?: string;
   posterUrl: string | null;
   isActive: boolean;
-  isViewable?: boolean;
+  isViewable?: boolean; /** It is one swipe away: a private film asks for its address already, so it starts at once. */ signAhead?: boolean;
   playbackEligible?: boolean;
   isMuted: boolean;
   /** Called on every playback tick. `durationMs` is null until the video metadata loads. */
@@ -82,7 +82,7 @@ export interface WatchVideoCellHandle {
 
 export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellProps>(
   function WatchVideoCell(
-    { id, width = SCREEN_W, height = SCREEN_H, sessionId, observationEligible = true, videoUrl, captionSource, posterUrl: rawPoster, isActive, isViewable = isActive, playbackEligible = true, isMuted, onProgress, onVideoRef, onVideoUnmount, onUnavailable, markTop },
+    { id, width = SCREEN_W, height = SCREEN_H, sessionId, observationEligible = true, videoUrl, captionSource, posterUrl: rawPoster, isActive, isViewable = isActive, signAhead = false, playbackEligible = true, isMuted, onProgress, onVideoRef, onVideoUnmount, onUnavailable, markTop },
     ref,
   ) {
     const posterUrl = imageHydrationRef(rawPoster);
@@ -105,11 +105,16 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
     // The captions of a video that was started stay while it is paused, as in every other player: a pause is for reading. They go when the video, or the page, is left.
     const [captioned, setCaptioned] = useState(shouldPlay), inFront = isViewable && playbackEligible && layer.allowed;
     if (shouldPlay ? !captioned : captioned && !inFront) setCaptioned(shouldPlay);
-    const playback = useAdaptivePlayback(captionSource ?? videoUrl, videoUrl, shouldPlay), hasHardFailed = failed !== NOTHING_FAILED && failed === playback.source, giveUp = () => setFailed(playback.source);
+    // A private film is signed first, as in the grid and the feed, and only the signed address reaches the player.
+    // One that got no signature rests while it is out of sight, so coming back asks again.
+    const [resting, setResting] = useState(false);
+    const { resolved } = useHydratedMedia(isViewable || (signAhead && !resting) ? [videoUrl] : []), film = playbackUriState(videoUrl, resolved);
+    useEffect(() => { setResting(!isViewable && film.state === 'unavailable'); }, [isViewable]); // eslint-disable-line react-hooks/exhaustive-deps
+    const playback = useAdaptivePlayback(captionSource ?? videoUrl, film.state === 'ready' ? film.uri : '', shouldPlay), hasHardFailed = failed !== NOTHING_FAILED && failed === playback.source, giveUp = () => setFailed(playback.source);
     const dubbing = useMediaDubbingSession({ source: captionSource ?? videoUrl, active: shouldPlay && !hasHardFailed,
       controller, controlSource: { shouldPlay, isMuted, volume: 1, rate: 1 } });
     const reportView = useWatchViewReporting({ mediaId: id, sessionId, visible: isViewable, eligible: shouldPlay && observationEligible });
-    const mountedRef = useRef(true); useTellSight(id, isViewable); useEffect(() => { if (isViewable) setFailed(NOTHING_FAILED); }, [isViewable]); const unavailable = hasHardFailed || !isLoadablePlaybackUri(videoUrl); useEffect(() => { onUnavailable?.(unavailable); }, [unavailable, onUnavailable]);
+    const mountedRef = useRef(true); useTellSight(id, isViewable); useEffect(() => { if (isViewable) setFailed(NOTHING_FAILED); }, [isViewable]); const unavailable = hasHardFailed || film.state === 'unavailable'; useEffect(() => { onUnavailable?.(unavailable); }, [unavailable, onUnavailable]);
     const { resizeMode, needsLetterbox, onReadyForDisplay } = useSmartVideoFit(width, height);
 
     // Expose videoRef to parent via imperative handle.
@@ -185,6 +190,19 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
               <Text style={s.failureText}>Video unavailable</Text>
             </View>
           </View>
+        </View>
+      );
+    }
+
+    if (film.state === 'resolving') {
+      return (
+        <View style={[s.cell, { width, height }]}>
+          {posterUrl ? <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" /> : null}
+          {shouldPlay ? (
+            <View style={s.spinnerOverlay} pointerEvents="none" testID="watch-video-resolving">
+              <View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color="rgba(255,255,255,0.8)" /></View>
+            </View>
+          ) : null}
         </View>
       );
     }
@@ -272,4 +290,4 @@ const s = StyleSheet.create({
 const tailStyles = StyleSheet.create({
   spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },
 });
-import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { playbackUriState } from '../../services/playbackUri.ts'; import { useHydratedMedia } from '../../services/mediaUrl.ts'; // 2026-10-24 video playback: the one playback rule

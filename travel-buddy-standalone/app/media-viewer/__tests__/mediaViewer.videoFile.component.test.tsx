@@ -10,8 +10,10 @@
  *       player is handed a bare bucket ref (services/playbackUri.ts) — the poster layer draws the derived poster
  *   W2  CONTROL: the same with a .jpg ⇒ no Video
  *   W3  the full post's video flag decides when it is there, and a loadable (signed) URL mounts the Video
- *   W4  a full post whose video URL is still a bare ref mounts no Video either
+ *   W4  a full post whose video URL is a bare ref mounts no Video when its signature is refused
  *   W5  under a page that was opened from the viewer the video waits, and goes on from there afterwards
+ *   W6  a bare ref, or the address of the API relay: a signature is asked for, no Video stands there meanwhile, and
+ *       then the signed URL plays. A player sends no bearer token, so the relay address itself would be refused
  *
  * Run with: pnpm test:component
  */
@@ -108,6 +110,15 @@ jest.mock('expo-linear-gradient', () => {
   return { LinearGradient: (props: object) => <View {...props} /> };
 });
 
+// NOTE: intentional stub — the network call is the only stand-in; useHydratedMedia and hydrateMediaUrls are real.
+// An answer that gives back the reference it was asked for is a refusal.
+const refuses = async (urls: string[]) => new Map(urls.map((u) => [u, u]));
+let mockSignCalls: string[][] = [], mockSignAnswer: (urls: string[]) => Promise<Map<string, string>> = refuses;
+jest.mock('../../../src/lib/batchSignMedia.ts', () => ({
+  ...jest.requireActual('../../../src/lib/batchSignMedia.ts'),
+  batchSignUrls: (urls: string[]) => { mockSignCalls.push([...urls]); return mockSignAnswer(urls); },
+}));
+
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 
 import MediaViewer from '../[id].tsx';
@@ -130,7 +141,7 @@ async function renderViewer(post: Record<string, unknown> | null, thumbnailUrl: 
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
 
-afterEach(() => { clearViewerContext(); });
+afterEach(() => { clearViewerContext(); mockSignCalls = []; mockSignAnswer = refuses; });
 
 describe('MediaViewer — a video file plays', () => {
   it('W1 no full post, the item says image, the file is a bare .mov ⇒ a video with no player, showing its poster', async () => {
@@ -172,5 +183,17 @@ describe('MediaViewer — a video file plays', () => {
     await act(async () => { front(true); });
     expect(state()).toBe('plays');
     expect(mockTold).toEqual(['pause', 'play']); // never back to the start
+  });
+
+  it.each([['a bare ref', MOV], ['the address of the API relay', `/api/media/file/${MOV}`]])('W6 %s is signed first, and only the signed URL is played', async (_name, ref) => {
+    let release!: () => void;
+    mockSignAnswer = (urls) => new Promise((r) => { release = () => r(new Map(urls.map((u) => [u, u === MOV ? SIGNED : u]))); });
+    await renderViewer({ videoUrl: ref }, 'post-media/u/photo.jpg');
+    expect(mockSignCalls.some((c) => c.includes(MOV))).toBe(true);
+    expect(screen.queryByTestId('mv-video')).toBeNull();
+    expect(screen.getByTestId('mv-video-resolving')).toBeTruthy();
+    await act(async () => { release(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByTestId('mv-video').props.accessibilityHint).toBe(SIGNED);
   });
 });

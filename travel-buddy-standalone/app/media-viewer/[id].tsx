@@ -436,7 +436,7 @@ function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: View
   const mediaUrl = postData?.mediaUrl
     ?? (item.mediaType === 'image' ? (item.thumbnailUrl ?? item.posterUrl) : null);
   const posterUrl = ((p: string | null | undefined) => (isVideoRef(p) ? derivedVideoPosterRef(p) : p ?? null))(postData?.posterUrl ?? item.posterUrl ?? item.thumbnailUrl); // 2026-10-24: a video file is never drawn as its own poster
-  const isVideo = postData?.isVideo === true || item.mediaType === 'video' || isVideoRef(mediaUrl); // 2026-10-24: any of the three says video — the full post's flag, the opening item's type, or a video FILE about to be shown (was: postData's flag alone whenever postData existed, so a .mov could reach <CachedImage>)
+  const isVideo = postData?.isVideo === true || item.mediaType === 'video' || isVideoRef(mediaUrl); const { resolved, sources } = useHydratedMedia(isVideo ? [mediaUrl] : []), film = playbackUriState(mediaUrl, resolved); /* a private film is signed first, and only the signed address reaches the player */ // 2026-10-24: any of the three says video — the full post's flag, the opening item's type, or a video FILE about to be shown (was: postData's flag alone whenever postData existed, so a .mov could reach <CachedImage>)
 
   return (
     <View
@@ -451,11 +451,11 @@ function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: View
           ) : null}
           {unread || postData ? <UnreadNote reason={unread ?? 'gone'} onRetry={onRetry} /> : <View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color={color.onInk} /></View>}
         </View>
-      ) : isVideo && !isLoadablePlaybackUri(mediaUrl) ? (<View style={pg.loadingWrap} testID="mv-video-unloadable">{posterUrl ? <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" fallbackBg={color.ink} /> : null}</View>) : isVideo ? (
+      ) : isVideo && film.state !== 'ready' ? (<View style={pg.loadingWrap} testID={film.state === 'resolving' ? 'mv-video-resolving' : 'mv-video-unloadable'}>{posterUrl ? <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" fallbackBg={color.ink} /> : null}{film.state === 'resolving' ? <View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color={color.onInk} /></View> : null}</View>) : isVideo && film.state === 'ready' ? (
         <>
           <Video
             ref={videoRef}
-            source={{ uri: mediaUrl }}
+            source={hydratedMediaSource(film.uri, sources) ?? undefined}
             style={[pg.video, size]}
             resizeMode={ResizeMode.CONTAIN}
             shouldPlay={isActive && inFront}
@@ -852,7 +852,7 @@ function pageDotWindow(i: number, active: number, count: number) {
   if ((i === start && start > 0) || (i === end - 1 && end < count)) return PAGE_DOT_EDGE;
   return null;
 }
-import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { isLoadablePlaybackUri } from '../../src/services/playbackUri.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts'; // 2026-10-24 video playback: the one ref rule
+import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { playbackUriState } from '../../src/services/playbackUri.ts'; import { useHydratedMedia } from '../../src/services/mediaUrl.ts'; import { hydratedMediaSource } from '../../src/services/mediaRequestSource.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts'; // 2026-10-24 video playback: the one ref rule
 
 // A post that could not be read: said on the page, with a way to try again, instead of a spinner that never ends.
 type UnreadPost = 'gone' | 'failed';

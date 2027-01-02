@@ -81,7 +81,7 @@ import { wrapUgc } from "./CompassStructuredContext.js";
 import { getLiveVenueStatus, liveVenueAnchorOf } from "../lib/liveIntelligence.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js";
 import { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js";
-import { publicationPrecision } from "../lib/memoryLocationPrecision.js";
+import { publicationPrecision } from "../lib/memoryLocationPrecision.js"; import { loadAudienceCeilings, rowAtNonOwnerRung } from "../services/memory/memoryVisibilityPolicies.js";
 import {
   canCompassReadMemory,
   acceptedCrewOfTrip,
@@ -154,7 +154,7 @@ export { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js";
  * viewer's own rows are unchanged; nothing is read when every row is the viewer's.
  *
  * The gate is the routes' three-state one (lib/memoryPrecisionGate.ts):
- *   - definitely OFF: rows unchanged (production today: the column does not exist);
+ *   - definitely OFF: only the owner's ceiling for the audience applies, if that is on;
  *   - UNREADABLE: clamp, and do NOT name the column (it may not exist), so every
  *     other person's row resolves to 'hidden' and loses both words;
  *   - ON: read `location_precision` by id. A failed read is not "exact". The
@@ -173,7 +173,7 @@ async function withPlaceLabelsForViewer(sc: SupabaseClient, rows: any[], viewerI
   if (others.length === 0) return rows;
   const gate = await readMemoryPrecisionGate(sc);
   const clamp = precisionClampApplies(gate);
-  if (!clamp) return rows;
+  const ceilings = await loadAudienceCeilings(sc, others); if (!clamp && ceilings.state === "off") return rows; // H33: the owner's ceiling for the audience counts with the gate off too
   const rungs = new Map<string, unknown>();
   if (precisionColumnSelectable(gate)) {
     const ids = [...new Set(others.map((r) => String(r.id)))].slice(0, CANDIDATE_SCAN_LIMIT);
@@ -187,12 +187,12 @@ async function withPlaceLabelsForViewer(sc: SupabaseClient, rows: any[], viewerI
   return rows.map((r) => {
     if (r?.owner_id === viewerId) return r;
     const { location_precision: _unread, ...base } = r ?? {};
-    const withRung = rungs.has(String(r.id)) ? { ...base, location_precision: rungs.get(String(r.id)) } : base;
-    const { city, country } = memoryPlaceLabelsForNonOwner(withRung, clamp);
+    const withRung = rungs.has(String(r.id)) ? { ...base, location_precision: rungs.get(String(r.id)) } : base; const atRung = rowAtNonOwnerRung(withRung, clamp, ceilings);
+    const { city, country } = memoryPlaceLabelsForNonOwner(atRung, true);
     // A place, a canonical location or an event names a VENUE: served only at
     // the `exact` or `venue` rung, with the same failure direction as the words
     // (unreadable gate or label -> 'hidden' -> none). census-compass §48.
-    const rung = publicationPrecision(withRung, clamp);
+    const rung = publicationPrecision(atRung, true);
     const venue = rung === "exact" || rung === "venue";
     const had = (v: unknown) => (typeof v === "string" && v.trim().length > 0) || (typeof v === "number");
     const venueIdsWithheld = !venue && (had(base.place_id) || had(base.canonical_location_id) || had(base.event_id));
