@@ -180,3 +180,20 @@ it('keeps definition art when version, signature, or source pairing differs', as
     expect(uris()).toEqual([A]);
   }
 });
+
+it('restores a thumbnail only when its exact full image returns, even after a stale error', async () => {
+  const pair = (version: string) => mapped({
+    activeArtworkUrl: A, thumbnailUrl: B,
+    definition: { name: 'Da Nang', universal_artwork_url: version },
+  });
+  const view = await render(ui([pair(A)]));
+  const first = images()[0];
+  const sources = [uris()];
+  for (const version of [A + '?revision=2', A + '?revision=3', A]) {
+    await view.rerender(ui([pair(version)]));
+    sources.push(uris());
+  }
+  await fail(first);
+  expect(sources).toEqual([[B], [A + '?revision=2'], [A + '?revision=3'], [B]]);
+  expect(uris()).toEqual([B]);
+});

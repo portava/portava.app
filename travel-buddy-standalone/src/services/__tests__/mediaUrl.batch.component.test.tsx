@@ -102,3 +102,30 @@ it('discards a late batch across account switch, a same-user withdrawal and logo
   await waitFor(() => expect(screen.getAllByText('unavailable')).toHaveLength(2));
   expect(calls.map(c => c.urls.length)).toEqual([2, 2, 2]);
 });
+
+it('reuses a signed tile after remount and ignores an earlier size resolving after replacement', async () => {
+  const tile = (width: number) => <Tile id={0} uri={ref(3)} width={width} />;
+  const view = await render(tile(576));
+  await waitFor(() => expect(screen.getByTestId('0')).toHaveTextContent(/\/576\//));
+  const first = screen.getByTestId('0').props.children;
+  await view.rerender(<></>);
+  await view.rerender(tile(576));
+  await waitFor(() => expect(screen.getByTestId('0')).toHaveTextContent(first));
+  expect(calls).toHaveLength(1);
+
+  // Keep the middle size in flight until its replacement has actually rendered.
+  let release!: () => void;
+  gate = new Promise<void>(done => { release = done; });
+  try {
+    await view.rerender(tile(891));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    gate = undefined;
+    await view.rerender(tile(1080));
+    await waitFor(() => expect(screen.getByTestId('0')).toHaveTextContent(/\/1080\//));
+  } finally {
+    await act(async () => { release(); });
+  }
+  expect(screen.getByTestId('0')).toHaveTextContent(/\/1080\//);
+  expect(calls.map(c => [c.transform?.width, c.urls.length])).toEqual([[576, 1], [891, 1], [1080, 1]]);
+  expect(calls.every(c => c.urls[0] === ref(3))).toBe(true);
+});

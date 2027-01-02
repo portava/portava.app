@@ -231,6 +231,27 @@ describe("Stamp showcase routes", () => {
     assert.equal(body.items[0].userStampId, S_PUB);
   });
 
+  it("withdraws and restores an existing showcase for the same viewer when stamp sharing changes", async () => {
+    useClient(ALICE);
+    const saved = await req(server, "PUT", "/api/stamps/showcase", { userStampIds: [S_PRIV, S_PUB] });
+    assert.equal(saved.status, 200);
+    useClient(BOB);
+    const read = async () => {
+      const { status, body } = await req(server, "GET", "/api/users/alice/stamp-showcase");
+      assert.equal(status, 200);
+      return body.items;
+    };
+    const visible = await read();
+    assert.equal(visible.length, 1);
+    assert.equal(visible[0].userStampId, S_PUB);
+    db.profile_privacy_settings = [{ user_id: ALICE, show_stamps: false }];
+    assert.deepEqual(await read(), []);
+    db.profile_privacy_settings = [{ user_id: ALICE, show_stamps: true }];
+    const restored = await read();
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].userStampId, S_PUB);
+  });
+
   it("neither view shows somebody else's stamp in a row written by hand, nor a revoked one", async () => {
     // The route refuses both on writing; before migration 4399 a person could write the row directly.
     for (const [rank, stamp] of [S_BOB, S_REV, S_PUB].entries()) db.user_stamp_showcase.push({ id: randomUUID(), user_id: ALICE, user_stamp_id: stamp, rank });
