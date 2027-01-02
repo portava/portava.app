@@ -18632,3 +18632,14 @@ An uploaded video is stored as a bare `post-media/` reference (`artifacts/api-se
 - Grid sessions are UUIDs now (`travel-buddy-standalone/src/hooks/useGridFeed.ts:81#newSlot(newClientEventId())`). The server replaced the earlier ids, and the client refuses an answer that carries another id, so the grid failed to load.
 
 The tests use a stand-in for the signing request and for the player. Nothing was run on a phone. No row moves.
+
+## One stamp per person on a post, 2 January 2027
+
+A post could carry two stamps of one person: one from Watch, kept as `media`, and one from its own page, kept as `post`. Each surface counted its own kind. The owner decided that it is the same stamp.
+
+- A stamp given on a media item that is a post is kept as the post's (`artifacts/api-server/src/routes/mediaFeed.ts:2488#await stampEntity(sc, user.id, mediaAccess.kind === "post" ? "post" : "media", id)`). Counts read both kinds and count a person once (`artifacts/api-server/src/lib/postStamps.ts:41#export async function countPostStampers(`), so the older rows need no migration. A hidden gem keeps its own kind.
+- The author may stamp their own post from Watch too, as on its own page. Ranking leaves that stamp out, so nobody lifts their own post (`artifacts/api-server/src/routes/mediaFeed.ts:1716#const rankingAuthors = new Map(`). The `like` event is recorded for it as well; the outcome score of ranking does not read `like`.
+- The grid answers with the count and the viewer's stamp (`travel-buddy-standalone/src/components/media/GridTile.tsx:200#initialCount={item.stampCount ?? null}`). It used to draw 0 and not stamped.
+- §47.3 said that a refused tap rolls back. It still does. A tap whose answer was lost is no refusal: the button reads the state again and draws what the server has (`travel-buddy-standalone/src/hooks/useStamp.ts:127#result.unclear ? await askAgain(entityType, entityId) : null`).
+
+MD203 and MD386 keep their `C`: the counts still come from the engagement tables, and the route still records the event. MD408 and MD424 keep their `W`; the controls did not move. The tests use stand-ins for the database and the network. Nothing was run on a phone. No row moves.
