@@ -2,8 +2,6 @@
 
 The [151-file candidate](dec29-through-4496.md) is under a release hold. Run both read-only checks together when a target review is authorized. The [catalog comparison](verify-target-catalog.sql) covers 3,441 facts across 589 objects. It normalizes the PostgreSQL 17 MAINTAIN privilege for compatibility with PostgreSQL 16. The [receipt check](verify-target.sql) separately verifies the effective service permissions on stamp styles when 4465 is proven, including MAINTAIN on PostgreSQL 17.
 
-On January 1, 2027, both checks were made again from the committed migrations through 4505. The catalog comparison covers 3,520 facts across 609 objects, with the map tiles of 4466 among them. The receipt check knows the [162 files of the local rehearsal](jan01-local-4505.md). Both came out the same on PostgreSQL 16.15 and 17.11. Knowing a file is no approval: 4466 and 4505 are on no approved list. Where the objects of 4466 exist without its receipt, the receipt check stops with `78 of 79 proven, 1 pending` and `not a recognised state`. The catalog comparison looks at the objects and not at the receipts, so it does not notice that.
-
 The synthetic fixtures leave two review items. Check service access to ranking debug samples and whether any samples still identify a viewer. The fixture counts do not describe any hosted database. Keep 4383 withheld.
 
 ## Historical example through 4475

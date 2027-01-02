@@ -3,26 +3,26 @@
  * to wait for the row. The server compares the end with its own clock when it writes the request, and PostgreSQL compares
  * again only when the row has changed. So the last word is a trigger that reads the clock after the lock.
  *
- * The suite works in a throwaway clone. It takes 4505 off for the control and installs it again.
+ * Nobody has approved 4505, so it is in no chain. The suite installs it in a throwaway clone, and takes it off for the control.
  */
 import { after, afterEach, before, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 
 import { HAVE_DB, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type Session, type World } from "./bookingOwnerWorld.ts";
-import { migration, rollback } from "./proposalFixtures.ts";
+import { held as unapproved, heldRollback } from "./proposalFixtures.ts";
 import { lit, makeBridge } from "./postgrestSqlBridge.ts";
 import { checksumOf } from "../../../../../scripts/src/apply-migrations.ts";
 import { cancelSession, confirmSafe, extendTimer, markMissed, startSession } from "../../services/safeReturn/SafeReturnService.ts";
 
-const LAYER = migration(4505), UNDO = rollback(4505), FILE = "4505_safe_return_cancel_deadline.sql";
+const LAYER = unapproved(4505), UNDO = heldRollback(4505), FILE = "4505_safe_return_cancel_deadline.sql";
 const RECEIPT = `SELECT count(*)::int FROM public.schema_migration_ledger WHERE filename='${FILE}'`;
 const GUARD = "SELECT to_regprocedure('public.guard_safe_return_cancellation()') IS NOT NULL";
 
 describe("4505: no cancel after the end of a Safe Return timer", { skip: !HAVE_DB }, () => {
   let w: World;
   const record = (checksum: string) => w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ($1,$2,'manual') ON CONFLICT (filename) DO UPDATE SET checksum=EXCLUDED.checksum", [FILE, checksum]);
-  before(async () => { w = await bookingOwnerWorld("cancel_deadline"); await record(checksumOf(LAYER)); });
+  before(async () => { w = await bookingOwnerWorld("cancel_deadline"); await w.script(LAYER); await record(checksumOf(LAYER)); });
   afterEach(async () => { mock.timers.reset(); await w?.sweep(); });
   after(async () => { await w?.close(); });
 

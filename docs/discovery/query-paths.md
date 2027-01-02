@@ -189,7 +189,7 @@ The Compass graph job reads the observation view in pages ordered by observation
 
 ### QP-36 Shared map tiles of the place backup
 
-Only the Supabase function `discovery-photon` uses `discovery_osm_catalog` (4466), and only for a search that Overpass did not answer or for the background preparation of an area. It reads up to five tiles by primary key with a 14-day cutoff. A write upserts up to five tiles, removes the expired ones and everything beyond the newest 4,096, in one short transaction under an advisory lock. The age index serves the removal. Cardinality: at most 4,096 rows. No plan was captured on the harness of this document.
+The table comes with 4466, which is [held outside the migration chain](../qualification/migration-crosswalk-dec18/held/README.md), so §4 does not register it. Only the Supabase function `discovery-photon` uses `discovery_osm_catalog`, and only for a search that Overpass did not answer or for the background preparation of an area. It reads up to five tiles by primary key with a 14-day cutoff. A write upserts up to five tiles, removes the expired ones and everything beyond the newest 4,096, in one short transaction under an advisory lock. The age index serves the removal. Cardinality: at most 4,096 rows. No plan was captured on the harness of this document.
 
 ## 3. Findings this document does not fix
 
@@ -320,8 +320,6 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `discovery_referral_tap_link` | `discovery_booking_referral_taps` | 4077 | QP-34 | drains a popular expired link in bounded tap batches |
 | index | `discovery_referral_latest_tap` | `discovery_booking_referral_taps` | 4072 | QP-34 | reads the newest tap in the seven-day booking window with a deterministic tie breaker |
 
-| table | `discovery_osm_catalog` | `discovery_osm_catalog` | 4466 | QP-36 | at most 4,096 map tiles, up to five read by primary key |
-| index | `discovery_osm_catalog_age` | `discovery_osm_catalog` | 4466 | QP-36 | expiry, and the removal of everything beyond the newest 4,096, in the order of the index |
 | table | `discovery_menu_visits` | `discovery_menu_visits` | 4265 | QP-31 | One current reviewed entry per source kind and item. The source revision and scope are rechecked during menu retrieval. |
 | index | `discovery_menu_visits_place` | `discovery_menu_visits` | 4265 | QP-31 | Looks up published candidates by place when reviewing an itinerary stop. |
 | table | `trail_itinerary_layouts` | `trail_itinerary_layouts` | 4269 | QP-31 | One row per authored layout revision with an ordered list of 2–16 places. |

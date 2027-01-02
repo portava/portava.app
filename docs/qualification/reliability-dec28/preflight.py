@@ -24,21 +24,14 @@ PRIOR_143_ROLLBACK_PIN = "9c753ce6bd65eaf5330f79c9db7e38ce0043bde485a981c08f093e
 PRIOR_143_RESTORE_PIN = "3c26a46fbe1f2e7af1d7677d959715019cd49b40535b0e64e61e8182dec1ea6e"
 PRIOR_144_ROLLBACK_PIN = "e48fa2acaa3ce5d49e1d389ecc6d7672c1bb78aef787904d6544534c30800023"
 PRIOR_144_RESTORE_PIN = "15de18d2f2324d60cff7eb11b55e6418db4f919ca2fef11a987e23195a2af225"
-APPROVED_ROLLBACK_PIN = "b9658e7f548aec47b568291daa0e45c0f3559b940e8d1a10514e884b4e1ef363"
-APPROVED_CONTROLS_PIN = "c886079fce9009f609e5ed8dc0124350d95bad2e2e812bb1c313556ca30ee02e"
-# The local rehearsal of 162 files. It approves nothing: the files beyond the approved 160 are reported as such.
-QUALIFICATION_PIN = "7050278d60637228f2158501cb7b43ecb3477a54763f7e34f8dca4d3b8ddcd6c"
-LOCAL_ROLLBACK_PIN = "06ac0189affb3dc31a9038c2ed94326edbdc37928c3efe3daad222ac9d80e5d0"
-LOCAL_CONTROLS_PIN = "dec4f6240b8e60f38a3533d197c8289f6f2cae00000d60f7266e764ab2f7bfe0"
+QUALIFICATION_PIN = "4734ba059a3999302042abaa3fc3d1db4cc5e30ebea7b4409ac3dffc9f8d6034"
 QUALIFIED_ROLLBACK_PIN = "453708d8b18a19e87deb1b0091251140eef467e69f9f6cae4361e327145e62f5"
 QUALIFIED_RESTORE_PIN = "63850519ec3d27e7cbda5f23e39e3a8ef8f36075a0f6ff476cbf1aebe407514e"
 STAMPS_AND_DISCOVERY = ["4463", "4464", "4465", "4493", "4494", "4495", "4496"]
 ADDITIONS = ["4476", "4477", "4480", "4482", "4483", "4491", "4492"]
-DECEMBER_31 = ["4486", "4487", "4488", "4490", "4497", "4498", "4499", "4500", "4501"]
-NOT_APPROVED = ["4466", "4505"]
 INVENTORY = {
-    MIG: "b372507e0bf6878fd56a335dd793d4dd1e193145d87cc047a3a64c6bdc9ab2c7",
-    UNDO: "9b4507e7ee38eaaf0b8ffe4391e3273a5645c43a835eedc880e966b42f893272",
+    MIG: "063e5a3558141fe84f057074a6c85119345073042c856464024fe6aaeba12e50",
+    UNDO: "0cb4b274610c22da7e1236b827f8d3830df909700ecd5b451aeee31b37f4fe7f",
 }
 
 
@@ -115,46 +108,36 @@ def inspect(root=ROOT, read=None):
     if pair != ["4362", "4387"]:
         raise ValueError("unexpected rollback pairing")
     errors = []
-
-    def verify_controls(items, count):
-        if [entry["pg"].split(".")[0] for entry in items] != ["16", "17"]:
-            raise ValueError("missing candidate restore version")
-        for item in items:
-            restored = item["restore"]
-            reapplied = restored["reapply"]
-            if (restored["facts"] or restored["tables"] or not restored["receiptsSame"]
-                    or reapplied["applied"] != count or reapplied["stoppedAt"] or reapplied["tables"]
-                    or reapplied["facts"] or not reapplied["receiptsSame"] or item["problems"]):
-                raise ValueError("candidate restore evidence")
-
-    # The approved 160 files keep the scripts and the results they were approved with.
-    verify_extension(rows, approved_rows, DECEMBER_31)
-    approved_reverse = manifest(checked(CROSS / "dec29-rollback-4501.sha256", APPROVED_ROLLBACK_PIN, "approved rollback manifest"))
-    if (len(approved_reverse) != 159 or set(approved_reverse) != {r["rollback_file"] for r in approved_rows}
-            or any(approved_reverse[k] != h for k, h in reverse.items())):
-        raise ValueError("approved rollback scripts changed")
-    verify_controls(json.loads(checked(CROSS / "dec29-controls-4501.json", APPROVED_CONTROLS_PIN, "approved controls")), 160)
-    # Validate the new qualification independently, keeping the earlier
-    # restore and rollback checks against their own historical pins.
-    proposed = checked(CROSS / "jan01-local-4505.csv", QUALIFICATION_PIN, "qualification plan")
+    # Validate the new qualification independently, keeping the previous
+    # 151-file restore and rollback checks against their own historical pins.
+    proposed = checked(CROSS / "dec29-local-4501.csv", QUALIFICATION_PIN, "qualification plan")
     proposals = list(csv.DictReader(io.StringIO(proposed)))
-    rollback = manifest(checked(CROSS / "jan01-rollback-4505.sha256", LOCAL_ROLLBACK_PIN, "local rollback manifest"))
-    controls = json.loads(checked(CROSS / "jan01-controls-4505.json", LOCAL_CONTROLS_PIN, "local controls"))
+    rollback = manifest(checked(CROSS / "dec29-rollback-4501.sha256", "b9658e7f548aec47b568291daa0e45c0f3559b940e8d1a10514e884b4e1ef363", "local rollback manifest"))
+    controls = json.loads(checked(CROSS / "dec29-controls-4501.json", "c886079fce9009f609e5ed8dc0124350d95bad2e2e812bb1c313556ca30ee02e", "local controls"))
     if ([r["migration"] for r in proposals if r["migration"] in names] != names
-            or len(proposals) != 162 or len(rollback) != 161
+            or len(proposals) != 160 or len(rollback) != 159
             or set(rollback) != {r["rollback_file"] for r in proposals}
-            or any(rollback[k] != h for k, h in approved_reverse.items())):
+            or any(rollback[k] != h for k, h in reverse.items())):
         raise ValueError("unexpected candidate or rollback change")
-    qualification_only = verify_extension(approved_rows, proposals, NOT_APPROVED)
+    qualification_only = verify_extension(approved_rows, proposals, [])
     if any(r["position"] != str(i) or r["missing_claims"] != "not read" for i, r in enumerate(proposals, 1)):
         raise ValueError("qualification positions or live inventory changed")
     additional = [r for r in proposals if r["migration"] not in names]
-    if [r["migration"][:4] for r in additional] != sorted(NOT_APPROVED + DECEMBER_31):
+    if [r["migration"][:4] for r in additional] != ["4486", "4487", "4488", "4490", "4497", "4498", "4499", "4500", "4501"]:
         raise ValueError("unexpected local additions")
+    verify_extension(rows, proposals, [r["migration"][:4] for r in additional])
     if any(r["replay_rollback_result"] != "ran" or r["receipt_retained"] != "no"
            or r["catalog_pg16"] != "0" or r["catalog_pg17"] != "0" for r in additional):
         raise ValueError("a new rollback failed to return to its baseline")
-    verify_controls(controls, 162)
+    if [entry["pg"].split(".")[0] for entry in controls] != ["16", "17"]:
+        raise ValueError("missing candidate restore version")
+    for item in controls:
+        restored = item["restore"]
+        reapplied = restored["reapply"]
+        if (restored["facts"] or restored["tables"] or not restored["receiptsSame"]
+                or reapplied["applied"] != 160 or reapplied["stoppedAt"] or reapplied["tables"]
+                or reapplied["facts"] or not reapplied["receiptsSame"] or item["problems"]):
+            raise ValueError("candidate restore evidence")
     # Even a new file without a number collision needs review.
     for directory, digest in INVENTORY.items():
         listing = sorted(p.name for p in (root / directory).glob("*.sql"))
@@ -231,7 +214,7 @@ def inspect(root=ROOT, read=None):
     return dict(
         approved_forward=len(approved_rows),
         local_candidate=len(proposals),
-        unapproved_files=[r["migration"] for r in proposals if r["migration"] not in {a["migration"] for a in approved_rows}],
+        unapproved_files=[r["migration"] for r in proposals if r not in approved_rows],
         added_since_151=[r["migration"] for r in additional],
         qualification_only=qualification_only,
         forward=len(proposals),

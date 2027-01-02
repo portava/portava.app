@@ -9,8 +9,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { serverCatalog } from "../../../../supabase/functions/discovery-photon/catalog.ts";
 
 const root = new URL("../../../../", import.meta.url);
-const up = readFileSync(new URL("artifacts/api-server/src/migrations/4466_discovery_osm_catalog.sql", root), "utf8");
-const down = readFileSync(new URL("db/rollback/2026-12-28-4466-discovery-osm-catalog-rollback.sql", root), "utf8");
+const up = readFileSync(new URL("docs/qualification/migration-crosswalk-dec18/held/4466_discovery_osm_catalog.sql", root), "utf8");
+const down = readFileSync(new URL("docs/qualification/migration-crosswalk-dec18/held/2026-12-28-4466-discovery-osm-catalog-rollback.sql", root), "utf8");
 
 async function database(): Promise<PGlite> {
   const db = new PGlite();

@@ -4,7 +4,7 @@
 
 The [December 29 rehearsal](dec29-local-4501.md) records the proposal before approval. Every target still requires a fresh inventory, recovery evidence and a separate decision.
 
-**Two files came later and have no approval:** 4466 and 4505. The [January 1 rehearsal](jan01-local-4505.md) covers the 160 files together with these two.
+**Two files are held outside the chain:** 4466 and 4505 have no approval. They lie in [held](held/README.md) with their rollbacks and their rehearsal, and no runner reads that folder.
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -71,7 +71,7 @@ Two results needed a second look, and neither came from a migration order:
 
 ### Approved file list and release hold
 
-On December 31, 2026, the [160-file decision](dec31-through-4501.md) superseded the 151-file list. The release hold remains in place. The tree now holds 162 files for this batch. `verify-release-plan.mjs` therefore refuses a run of this tree at its last step and names 4466 and 4505, until the owner has decided about the [ordered 162 files](jan01-local-4505.csv).
+On December 31, 2026, the [160-file decision](dec31-through-4501.md) superseded the 151-file list. The release hold remains in place.
 
 On December 29, 2026, the owner approved the [ordered 151-file list](dec29-through-4496.csv) with SHA-256 `6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c`. The [decision and rehearsals](dec29-through-4496.md) cover the earlier 144 entries, stamp migrations 4463–4465 and Discovery migrations 4493–4496. The [deployment proposal](dec29-proposal-4496.csv), production and beta remain on hold.
 
@@ -660,7 +660,7 @@ It also stops when a rule that a migration retires is still there: 4468 takes th
 
 It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 
-[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4505. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
+[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4472. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
 
 ## Rollback
 
@@ -670,7 +670,7 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ### What stops a rollback on a database in use
 
-**Rollback for a fresh local replay in filename order.** Reverse 4505, 4501, 4500, 4499, 4498, 4497, 4496, 4495, 4494, 4493, 4492, 4491, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467, 4466, 4465, 4464, 4463 and then 4462. Take off 4479 before 4469 and 4475 before 4469. Take off 4486 before 4440. For an incremental installation, follow the actual ledger order in reverse.
+**Rollback for a fresh local replay in filename order.** Reverse 4501, 4500, 4499, 4498, 4497, 4496, 4495, 4494, 4493, 4492, 4491, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467, 4465, 4464, 4463 and then 4462. Take off 4479 before 4469 and 4475 before 4469. Take off 4486 before 4440. For an incremental installation, follow the actual ledger order in reverse.
 
 The December 31 approval added the following nine files to the previous 151. For a database that has all nine, undo them in reverse installation order before reverting their prerequisites. Restore compatible application code first. Each of 4497 through 4500 requires its exact ledger checksum. Stop and inspect any different function, view, trigger or default before reversing it.
 
@@ -724,12 +724,10 @@ The following checks apply in addition to those in the older list.
 
 Put the server that belongs to the older files back first where [the note on a file](../../migrations.md) says so, as for 4469: the newer one answers every friend request with an error once the function is gone. Close Rent a Buddy (`rent_buddy_enabled` off) while 4467 or 4472 is off.
 
-Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, on December 28 for 4467 to 4484, on December 29 for 4473 to 4501 and on January 1 for 4466 and 4505. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
+Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, on December 28 for 4467 to 4484 and on December 29 for 4473 to 4501. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
 
 | Script | It refuses while | Can that be cleared? |
 | --- | --- | --- |
-| 4505 * | The receipt of exactly this file is missing, or its function or trigger has changed | Undo later changes first. Leave it installed when only the server goes back |
-| 4466 * | Its function is missing or has changed. It does not ask for a receipt | Undo the later change first. The stored map tiles go with it. They are public map data and come back once the file is applied again |
 | 4484 | A required function is absent or has changed | Reconcile later stamp, notification and place edits before reversal. |
 | 4481 | A function, a protected passage or a readiness check has changed | Reconcile later changes and verify photo readiness after reversal. |
 | 4479, 4478 | Missing installation or a changed function | Undo later changes first. Row decisions, including lifted restrictions, persist. |
@@ -849,7 +847,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
 
    The two scripts for 4338 and 4339 refuse if the receipt, a function body or a permission is not exactly as expected. The `SET` records your word that writers have stopped. It stops nobody. Run the resume script before the callers start again, and never run the original migration again. The replay workflow suspends and resumes 4338 and 4339 on a clone ([event-roundtrip.mjs](event-roundtrip.mjs)). I ran the pairs for 4336 and 4341 once by hand on a local copy of the clean release through 4386. In all four cases the catalog and the receipts came back unchanged. Nobody has tried any of them on a hosted database.
 4. Write a new forward migration, and replay it here first.
-5. Use a single rollback file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as happens for 154 of the 162 files through 4505, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
+5. Use a single rollback file from `db/rollback/` only if [rollback.csv](evidence/rollback.csv) shows that it ran, that every fact returned and that it drops nothing, and only for the newest applied file. Then look at the receipt column. If the receipt stays, the planner will not apply that file again. If the script removes it, as happens for 152 of the 160 files through 4501, the next planner run applies the file again and undoes the rollback. Hold every apply run, including "CI (live DB)", for as long as the rollback must last. The verifier prints STOP for a partly recorded history until then.
 6. <a id="after-a-restore"></a>Stop all writers and restore. Everything written since the backup is lost, so deal with four things by hand:
    - **Money.** A restore does not undo what already happened at the payment provider. Compare every payment, refund, payout and dispute since the backup with the provider before payment workers start again. The provider does not know what was returned or settled by hand, for a Trail or for a Buddy booking. For that, follow ["Money returned by hand"](../rc-capture-withdrawal/DRAIN.md#money-returned-by-hand) before any API process starts.
    - **Erased accounts.** They come back with the backup. Before the restore, export the list of accounts erased since then, and erase them again before opening access.
@@ -929,8 +927,8 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `rollback-files.mjs` | Which rollback script belongs to a migration, the settings that say its writers are paused, and the two orders that guides write down |
 | `run-again-and-return.mjs` | On a copy of a replay: run the newest files a second time, then take them back newest first, and in each order a guide writes down, and let the planner put them back. It says what each rollback leaves behind. Not part of the workflow. Start the server with `cron.database_name=postgres`, or it cannot be copied |
 | [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec29-proposal-with-4485.csv) from a completed rehearsal |
-| [Plan verifier](verify-release-plan.mjs) | Compare the run with the separate pin of the [162-file qualification](jan01-local-4505.csv), and then with the approved 160-file list |
-| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [162-file qualification](jan01-local-4505.csv), and the approved rows to the [160 files](dec29-local-4501.csv) |
+| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 160-file list and the separate qualification pin |
+| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [160-file qualification](dec29-local-4501.csv) |
 
 ## Runs
 

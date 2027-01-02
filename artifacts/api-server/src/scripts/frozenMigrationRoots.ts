@@ -383,6 +383,17 @@ export const FROZEN_ROOTS: FrozenRoot[] = [
     label: "App links and Discovery SQL moved to 4463–4464 and 4493–4496",
     files: {},
   },
+  {
+    // No approval, so not in the chain. held/README.md says how a file gets back into it.
+    relPath: "docs/qualification/migration-crosswalk-dec18/held",
+    label: "Migrations 4466 and 4505 with their rollbacks, held until the owner approves them",
+    files: {
+      "2026-12-28-4466-discovery-osm-catalog-rollback.sql": "3ee75dfe67652df0fe4b73a1fb5e7c1d650c1e6017eb954affbdbd29381634b0",
+      "2027-01-01-4505-safe-return-cancel-deadline-rollback.sql": "fa40a55ea66da2f2dad726fa15617584c5ff66e2dafb4f68150064dc7c2424be",
+      "4466_discovery_osm_catalog.sql": "25ea36829360aa400931b3de33bff857e0301019ef85790405823846f97d22a5",
+      "4505_safe_return_cancel_deadline.sql": "1ada366044adf2b5104d1ba7890b109bef61c5e46a0695d825d84e72d9790fd1",
+    },
+  },
 ];
 
 /**

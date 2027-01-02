@@ -193,7 +193,7 @@ test('the report says for every file from 4395 on what stops its rollback, and i
   // The first day covers every script up to 4462. From 4467 on the sentence says which were read on which day.
   const read = numbers(section.match(/Read from each script on .*?\.(?= )/)?.[0] ?? '');
   assert.deepEqual(files.filter((f) => f >= '4467' && !read.has(f)), [], 'nobody says that these were read');
-  assert.match(section, /4505, 4501, 4500, 4499, 4498, 4497, 4496, 4495, 4494, 4493, 4492, 4491, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467, 4466, 4465, 4464, 4463 and then 4462/);
+  assert.match(section, /4501, 4500, 4499, 4498, 4497, 4496, 4495, 4494, 4493, 4492, 4491, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467, 4465, 4464, 4463 and then 4462/);
   // The two orders that the scripts themselves enforce: each older script asks for the newer one to be gone.
   for (const [older, newer] of [['4440', '4471'], ['4440', '4441'], ['4372', '4467'], ['4469', '4479'], ['4469', '4475']]) {
     assert.ok(readRollback(rollbackOf(older)).includes(`Roll back ${newer} before ${older}`), `${older} asks for ${newer}`);

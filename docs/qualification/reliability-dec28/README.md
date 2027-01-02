@@ -2,9 +2,7 @@
 
 On December 31 the [approved 160-file list](../migration-crosswalk-dec18/dec31-through-4501.md) superseded the [151-file approval](../migration-crosswalk-dec18/dec29-through-4496.md). Production and beta remain on hold.
 
-The [earlier rehearsal](../migration-crosswalk-dec18/dec29-local-4501.md) records the nine additions before approval. The checks pin both the historical results and the 159 reversal scripts for the approved list. Every target still needs its own inventory, backup, recovery checks and authorization.
-
-Since January 1 the tree holds two more files, 4466 and 4505. No approval covers them. The checks hold the files to the [local rehearsal of 162 files](../migration-crosswalk-dec18/jan01-local-4505.md) with its 161 reversal scripts, and report the two as `unapproved_files`. A run without errors says that the files are the rehearsed ones. It approves nothing.
+The [earlier rehearsal](../migration-crosswalk-dec18/dec29-local-4501.md) records the nine additions before approval. The checks pin both the historical results and the 159 reversal scripts for the current list. Every target still needs its own inventory, backup, recovery checks and authorization.
 
 ## Rollback 4440 after the December 28 merge
 

@@ -1272,7 +1272,7 @@
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/wishlist.ts": "26cc8596c3a1d4a76bdb48dab5c131782111fd9d",
         "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "84a6ed0c59365df2fbca86ca30d8c702de8eb434",
-        "artifacts/api-server/src/scripts/checkProductionDrift.ts": "65aaf5574d64360f5063f5db4dcaf6777a42fe2a",
+        "artifacts/api-server/src/scripts/checkProductionDrift.ts": "46e0c9ec1a78d3db3c7785305b410b5c793c7ad1",
         "artifacts/api-server/src/services/airport/LayoverNotificationService.ts": "1c41781afdadb9e51cbb6007f3020600a49ada86",
         "artifacts/api-server/src/services/airport/LayoverRecommendationService.ts": "1b4ddda35ccad1c4530473ff664bc5e9e5b7c21c",
         "artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts": "a973a1f1455ea08246fb402396a1561505b47aa7",
@@ -1328,7 +1328,7 @@
         "travel-buddy-standalone/src/services/discovery.ts": "7382b3be5fe4c3611d52b754ffe4f47a16c1ad2b",
         "artifacts/api-server/src/lib/inputAssistance/pasteEventLinks.ts": "95e6c51a27cec4202db0229e50350a65a95c7a3a",
         "travel-buddy-standalone/app/(tabs)/__tests__/discovery.cityFallback.component.test.tsx": "65a39448b5312c9d10bef1f09ed21c9f63c76748",
-        "docs/discovery/query-paths.md": "1c2aa8bb71099d6a21b362e951b53ee21ee2ef97",
+        "docs/discovery/query-paths.md": "dd57b9745a612d2d0a4734389c6a909c479d9494",
         "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb",
@@ -1599,7 +1599,8 @@
       "review20270101StampDesign": "One test of the stamp lists was added to the test script. Nothing of Discovery is in it.",
       "review20270101StagingLink": "The list of our own web hosts got the address of the staging server. Discovery reads no link.",
       "review20270101ReviewRepairs": "Small repairs after a second reading. A call for help no longer moves last_seen_at, so the place that was shared before it ends a day after it was shared; when the ended place cannot be taken away first, or the end of the trip cannot be read, the call is stored without any place (routes/circle.ts, lib/circlePresenceExpiry.ts is a comment). The chat header shapes a circle row with shapePresence, as the circle's own list does: no venue for 'Status only', and no ended place (routes/telegraphSharedContext.ts). Where the block list cannot be read, a withheld location reads 'Location shared' and not '\u2026, ended' (services/telegraph/locationAcrossBlocks.ts, TypedMessageRenderer.tsx, SemanticLayersStrip.tsx). A retried postcard reservation whose slot the clean-up is taking away answers 'try again' in place of a final refusal; a removed file is still refused (routes/postcards.ts). A Buddy offer says how it is paid now, whole in the app or in cash, without a deposit (routes/rentABuddyMarketplace.ts, offers.tsx). Two backdrops of MemoryActionBar.tsx answer VoiceOver's double tap. The line links moved with it. NO ROW MOVES.",
-      "review20270101BackupHours": "Corrects what the entry of the place backup said. The copy of 19 December lists no hours any more: the page read them against the clock and said open or closed now. A page stored with such hours drops them. Listed hours first now orders only the places of the map among themselves; until now it moved picks and registry rows out of their rank. The section on the backup at the end says both. No row moves."
+      "review20270101BackupHours": "Corrects what the entry of the place backup said. The copy of 19 December lists no hours any more: the page read them against the clock and said open or closed now. A page stored with such hours drops them. Listed hours first now orders only the places of the map among themselves; until now it moved picks and registry rows out of their rank. The section on the backup at the end says both. No row moves.",
+      "review20270102HeldMigrations": "The map tile table of the place backup (4466) has no approval, so its file left the migration chain for docs/qualification/migration-crosswalk-dec18/held. query-paths.md keeps QP-36 and says so; the two registry rows of the table are gone, because no migration of the chain creates it. checkProductionDrift.ts has one changed word in the note of discovery_osm_catalog, on the same line. No code of Discovery changed: the function reads the public map for each search while the table is missing. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2606,7 +2607,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
-        "docs/architecture/telegraph-phase0-inventory.md": "8710073a6232204b4100a347b070ee20d8c71039",
+        "docs/architecture/telegraph-phase0-inventory.md": "d66837cc78544943cdcd25d31eedabe1c15dbc2e",
         "travel-buddy-standalone/app/messages/[id].tsx": "f8b9353160f5ada628fa17c6588620aef90970bd",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "2252a0b68907e6d6209e5eb54a05e11489b0e4c8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
@@ -2907,7 +2908,7 @@
         "travel-buddy-standalone/src/features/telegraph/__tests__/shareRevocationPoll.component.test.tsx": "fc30e6f498816c3d62b3b0e8df43a901f3432790",
         "travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts": "a154b1f7eda9cfdf5b9e5a299a1fb3b858438c6d",
         "travel-buddy-standalone/src/hooks/useGroupChat.ts": "f7b02bcd920701199f3824bb49d6a1ab8ad722d3",
-        "artifacts/api-server/src/scripts/frozenMigrationRoots.ts": "c37fc562e656eb2bdc946827babde858040fb83d",
+        "artifacts/api-server/src/scripts/frozenMigrationRoots.ts": "46717b5ac7dd60bd4df7ac9a95d209a93143f9a2",
         "artifacts/api-server/src/test/mediaCaptionTranslationLifecycle.test.ts": "18942370dd2e521c703b9d2fd48b8985e8324c5f",
         "artifacts/api-server/src/test/telegraphConversationHeaderIdentity.test.ts": "7b6c57acb66cf8b69666ee818bd5c3bb16dcb021",
         "travel-buddy-standalone/app/profile/edit/content-language.tsx": "56dcba0139ee9ddd8e7ef09fcf8e1047d7ca3007",
@@ -3185,7 +3186,8 @@
       "review20270101PausedPlace": "2027-01-01: a call for help from somebody who had paused sharing takes the place of before the pause away, as it does with a place whose time is over, and the chat header calls a place old by the same rule as the circle's own list. NO ROW MOVES.",
       "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
       "review20270101ClockIntegration": "Include the 1,235-file Telegraph inventory and the clock and upload checks from 98a55ba88f. The request age and shared location end use live time. The upload test also checks the operation identifier.",
-      "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. The route tests cover both outcomes and an unavailable command. The SQL is local and unnumbered. No new interface, message type, or verified rollout follows."
+      "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. The route tests cover both outcomes and an unavailable command. The SQL is local and unnumbered. No new interface, message type, or verified rollout follows.",
+      "review20270102HeldMigrations": "The inventory was derived again: 1,233 migration files instead of 1,235, because 4466 and 4505 are held outside the chain. Neither names a messaging table, and the 77 files that do are the same. frozenMigrationRoots.ts pins the four held SQL files by hash; no older entry changed. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7219,7 +7221,7 @@
         "db/rollback/2026-12-27-4442-trip-return-chat-recovery-rollback.sql": "9c5d77f083486204bf034b469b9ed05571c7bae9",
         "artifacts/api-server/src/test/db/tripMemberLimit.db.test.ts": "d9d4b98b0b22ba9eaa0fb99c32940a91661045dc",
         "artifacts/api-server/src/test/db/tripReturnChatRecovery.db.test.ts": "c8d1d3c7e0ca4b3adb8ee485b781e2d4d0263b35",
-        "artifacts/api-server/src/test/db/proposalFixtures.ts": "3518151795b91e3d91fbc61bd136f314709d4220",
+        "artifacts/api-server/src/test/db/proposalFixtures.ts": "343186394af9a8588c075d64ab56b075c1abcf03",
         "db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql": "6d107a80e524c0499ae79ec59cb97eb4cec6ac14",
         "artifacts/api-server/src/test/db/releaseContractGaps.db.test.ts": "f8bb91a2f0b2e2e4dc0c7f5aec1b181a4f031467",
         "artifacts/api-server/src/test/db/roamRetirementReconciliation.db.test.ts": "7133cca976deb2f9bc96705021928ea7e975b49a",
@@ -7303,7 +7305,7 @@
         "db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql": "bef6f6c7271d2195418fb06ace623a46fc99ae45",
         "artifacts/api-server/src/test/db/telegraphCardOnce.db.test.ts": "1d28a8620fdbd99332f0d2c76b9951be591d4319",
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
-        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "7135d283186a93a88644a31a0750ac9c6c0a79fd",
+        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "be40ed303d2369a529b6876a8924a650a1fac8bb",
         "artifacts/api-server/src/migrations/4432_roam_fresh_handover.sql": "0c3e0516851c6a0be7b8bbbc4d3b34c27de5f11f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "357107c9ff9f74b07da8e67ed88ede84e9621c63",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "85ce3ab0f01626a7802086997f39ee29a8523f59",
@@ -8036,7 +8038,7 @@
         "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeProposal.sql": "5d3f97cbcb15f3db2d39213675ec20e28f531523",
         "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeRollbackProposal.sql": "208d855e3d54d67145567dfaa3ebdbe7ddd1c5ca",
         "artifacts/api-server/src/test/db/postcardCaptureUpload.db.test.ts": "3edc5f30f3d307e4769f3570ce91b3070db4bce9",
-        "artifacts/api-server/src/test/db/safeReturnCancelDeadline.db.test.ts": "2cb9287777baac3e09d93779ddef974669e1995e",
+        "artifacts/api-server/src/test/db/safeReturnCancelDeadline.db.test.ts": "3e69bdfa4b1020556644b4102a0ff26d58554737",
         "artifacts/api-server/src/test/db/paymentLedger.db.test.ts": "57fa723e0ec48e7d70661fa6412ee47fecb80a04",
         "artifacts/api-server/src/test/db/paymentLedgerFixture.ts": "ce3c11d40e609cb1c85456813ab933969e68d199"
       },
@@ -8372,7 +8374,8 @@
       "review20270101OneSnapshot": "2027-01-01: layoverDecisions.db.test.ts was read again. The case of one idea and two other stops at the same moment holds the clock, as its neighbours do; no assertion changed. NO ROW MOVES.",
       "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
       "review20270101SharedBalances": "Reviewed paymentLedgerFixture.ts and paymentLedger.db.test.ts. Cleanup now removes a shared account balance when its last entry leaves. The regression checks that a second scope keeps its entries and that the accounts survive both cleanups. Only test data changes. The Trips findings stand.",
-      "review20270101ExportAmounts": "Reviewed personalDataExport.db.test.ts. The shared transfer identifier now contains the digits of a private cash amount. The export test checks both numeric and text amounts separately from identifiers. The Trips findings stand."
+      "review20270101ExportAmounts": "Reviewed personalDataExport.db.test.ts. The shared transfer identifier now contains the digits of a private cash amount. The export test checks both numeric and text amounts separately from identifiers. The Trips findings stand.",
+      "review20270102HeldMigrations": "4466 and 4505 are held outside the chain. proposalFixtures.ts reads the held files and their rollbacks. safeReturnCancelDeadline.db.test.ts installs 4505 itself, with the same cases. rollbackOrderGuards.db.test.ts asks the held script of 4505 for the same receipt and lock in its own case, and installs 4466 before its race. The trip scripts and their cases are unchanged. No row moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

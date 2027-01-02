@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration } from '../../../scripts/src/apply-migrations.ts';
 
-export const STATUS = 'local rehearsal of 2027-01-01 (not approved; release held)';
+export const STATUS = 'deployment proposal of 2026-12-29 (release held)';
 export const HEADER = 'status,position,migration,sha256,shape,missing_claims,rollback_file,replay_rollback_result,receipt_retained,catalog_pg16,catalog_pg17,drops';
 const migrations = new URL('../../../artifacts/api-server/src/migrations/', import.meta.url);
 export const recordedRollback = (name) => new Map(readFileSync(new URL('evidence/' + name, import.meta.url), 'utf8').trimEnd().split('\n').slice(1).map((line) => {

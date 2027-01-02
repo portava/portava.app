@@ -7747,7 +7747,9 @@ when they register.
 `src/test/db/layoverReturnReminders.db.test.ts` runs the apply, the sender with two servers at once, a restart, and the
 rollback on PostgreSQL. No push was sent to a phone.
 
-## Pending: 4466 shared map tiles for the place backup (December 28)
+## Held: 4466 shared map tiles for the place backup (December 28)
+
+Not approved, and since January 2 not in the chain: [the file and its rollback](qualification/migration-crosswalk-dec18/held/README.md).
 
 `4466_discovery_osm_catalog.sql` adds the table `discovery_osm_catalog` and the function `store_discovery_osm_tiles(jsonb)`.
 They keep small pieces of the public OpenStreetMap data that the Supabase function `discovery-photon` has read, so that the
@@ -7763,7 +7765,7 @@ gets there. The file itself stays as it is.
 **Order.** In any order with the server and the function. The server never touches the table. Without it the function reads
 the public map for each search, which takes longer, and keeps nothing.
 
-**Rollback.** `db/rollback/2026-12-28-4466-discovery-osm-catalog-rollback.sql` takes both objects and the receipt away, also
+**Rollback.** `2026-12-28-4466-discovery-osm-catalog-rollback.sql` takes both objects and the receipt away, also
 where there is no receipt. It refuses when the function is not the text of 4466 any more.
 
 **Proofs.** `src/test/discoveryOsmCatalog.pglite.test.ts`: roles, replacement, limits, a second run, the rollback, and the
@@ -8594,7 +8596,10 @@ is not the text of 4501 any more.
 **Proofs.** `src/test/db/overtakenDecisions.db.test.ts` covers an older server beside the file, a second run and the
 rollback.
 
-## 4505 no cancel after the end of a Safe Return timer (January 1)
+## Held: 4505 no cancel after the end of a Safe Return timer (January 1)
+
+Not approved, and since January 2 not in the chain: [the file and its rollback](qualification/migration-crosswalk-dec18/held/README.md).
+Until it is installed, a cancel that was sent in time and waited for the row past the end is still accepted.
 
 `4505_safe_return_cancel_deadline.sql` refuses to cancel a running timer from its end on. The server asks for a later end
 in the UPDATE itself, but it compares with its own clock when it writes the request. A cancel that was sent in time and then
@@ -8610,7 +8615,7 @@ open after the end. This tree has no 4502, 4503 and 4504: those numbers are kept
 **Order.** Apply the file, then release the server. Any server works beside it. Without the file, the server refuses by
 its own clock alone, with the fault from above.
 
-**Rollback.** `db/rollback/2027-01-01-4505-safe-return-cancel-deadline-rollback.sql` takes the trigger and its function away.
+**Rollback.** `2027-01-01-4505-safe-return-cancel-deadline-rollback.sql` takes the trigger and its function away.
 Leave them in place when only the server goes back: without them the fault is there again. The script refuses without
 the receipt of exactly this file, and when the function or the trigger is another one. Rows stay as they are. It waits at
 most three seconds for the table and gives way to a Safe Return that is being started, and then it has changed nothing.
