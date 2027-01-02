@@ -1,4 +1,4 @@
-/** Writes the list of what may be done to a table into the migration that does it.
+/** Render the proposed list and compare it with the installed chain.
  *
  * The migration is an ordinary SQL file, read and changed as SQL. Only the function between
  * its two marks comes from here: a line for each table with steps, taken from
@@ -6,7 +6,7 @@
  * server asks for the yes (services/accountDeletion/approvedRulings.ts), so that giving it
  * needs no migration, and the digest makes sure that both speak of the same steps.
  *
- *   node --import tsx/esm src/scripts/renderTableRulings.ts --write   writes the list into the file
+ *   Numbered lists are immutable. Propose a subsequent migration for any change.
  *   node --import tsx/esm src/scripts/renderTableRulings.ts --check   fails when the file has another one
  *   node --import tsx/esm src/scripts/renderTableRulings.ts           prints the list alone
  *
@@ -15,7 +15,8 @@
  *
  * test/db/accountTableRulingsProposal.db.test.ts does every proposed step to a made-up row
  * of a real schema. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { ACTS, stepsDigest, TABLE_PROPOSALS, type TableProposal } from '../lib/deletion/proposals/index.js';
 
 export const RULINGS_FILE = new URL('../migrations/4420_account_table_rulings.sql', import.meta.url);
@@ -69,13 +70,34 @@ export function renderTableRulings(proposals: readonly TableProposal[] = TABLE_P
   return sql.slice(0, from) + rulingList(proposals) + sql.slice(to);
 }
 
+/** 4504 updates one rule in the function created by 4420. Verify the two function
+ * bodies against the SQL guards before comparing the result with the worker. */
+export function effectiveRulings(sql = readFileSync(RULINGS_FILE, 'utf8'),
+  patch = readFileSync(new URL('../migrations/4504_account_suggested_place_ruling.sql', import.meta.url), 'utf8')): string {
+  const before = /needle text := \$old\$([^\n]+)\$old\$;/.exec(patch)?.[1];
+  const after = /replacement text := \$new\$([^\n]+)\$new\$;/.exec(patch)?.[1];
+  const key = '"buddy_booking_change_requests":';
+  if (!before?.startsWith(key) || !after?.startsWith(key) || sql.split(before).length !== 2)
+    throw new Error('4504 needs one matching Buddy rule in 4420');
+  const digest = (file: string) => {
+    const body = file.slice(file.indexOf(BEGIN), file.indexOf(END)).split('$fn$');
+    if (body.length !== 3) throw new Error('4420 needs one marked function');
+    return createHash('sha256').update(body[1]!).digest('hex');
+  };
+  const effective = sql.replace(before, () => after);
+  if (digest(sql) !== /prior_hash text := '([0-9a-f]{64})'/.exec(patch)?.[1]
+      || digest(effective) !== /wanted text := '([0-9a-f]{64})'/.exec(patch)?.[1])
+    throw new Error('4504 function digest mismatch');
+  return effective;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [how, ...more] = process.argv.slice(2), count = TABLE_PROPOSALS.filter(({ steps }) => steps.length > 0).length;
   if (more.length > 0 || (how && !['--write', '--check'].includes(how))) { console.error('Usage: renderTableRulings.ts [--write | --check]'); process.exit(2); }
-  if (how === '--write') { writeFileSync(RULINGS_FILE, renderTableRulings()); console.log(`The migration lists ${count} tables. This is no approval.`); }
+  if (how === '--write') { console.error('Numbered migrations are immutable. Prepare a new migration.'); process.exit(2); }
   else if (how !== '--check') process.stdout.write(rulingList());
-  else if (readFileSync(RULINGS_FILE, 'utf8') !== renderTableRulings()) {
-    console.error('✖ account_table_rulings.sql does not list what is proposed now. Run renderTableRulings.ts --write, and look at the difference.');
+  else if (effectiveRulings() !== renderTableRulings()) {
+    console.error('✖ The 4420 and 4504 list differs from the worker proposals.');
     process.exit(1);
   } else console.log(`✓ The migration lists exactly the ${count} tables with steps that are proposed.`);
 }

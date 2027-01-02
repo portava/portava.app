@@ -1,6 +1,7 @@
 /**
- * PROPOSED (D17-4): nobody loses the start of their trip chat when 4329 is rolled back
- * (fixtures/tripChatDepartureRollbackProposal.sql and fixtures/tripChatReturnFloorProposal.sql), in a throwaway clone.
+ * D17-4: nobody loses the start of their trip chat when 4329 is rolled back. Its rollback refuses while somebody would,
+ * and a step of its own repairs the rows made while 4329 was away. In a throwaway clone. The controls run the rollback as
+ * it was before that check.
  * With telegraph_history_bound_enabled off, routes/groupChat.ts bounds a member's messages by trip_return_from_at alone.
  */
 import { after, afterEach, before, describe, it } from "node:test";
@@ -9,23 +10,27 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, command, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { fixture, migration, rollback, withoutAdded } from "./proposalFixtures.ts";
+import { chatsOff, migration, noticesOff, rollback, script } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
-const REVIEWED = rollback(4329), PROPOSED = fixture("tripChatDepartureRollbackProposal"), REPAIR = fixture("tripChatReturnFloorProposal");
-const RECOVERY = fixture("tripReturnChatRecoveryProposal"), RECOVERY_UNDO = fixture("tripReturnChatRecoveryRollbackProposal");
+const UNCHECKED = chatsOff(), ROLLBACK = rollback(4329);
+/** The step after a rollback alone, and the one after an older server has run (docs/qualification/trip-invitations/README.md). */
+const REPAIRS = ["2026-12-16-4329-trip-chat-departure-resume", "2026-12-29-4329-chat-starts-after-previous-server"].map((name) => ({ name, REPAIR: script(name) }));
+const RECOVERY = migration(4442), RECOVERY_UNDO = rollback(4442);
 
-it("the proposed text is the reviewed 4329 rollback with only the marked guard added", () => {
-  assert.equal(withoutAdded(PROPOSED), REVIEWED);
-  assert.equal(PROPOSED.split("-- added (D17-4)").length, 2);
-  assert.ok(PROPOSED.indexOf("Synchronize that chat before rollback") < PROPOSED.indexOf("\nDROP TRIGGER"), "refuses before the first change");
+it("the rollback refuses before its first change, and names the step that repairs what it cannot see", () => {
+  const code = ROLLBACK.replace(/^\s*--.*$/gm, ""), changes = code.search(/^(DROP|ALTER|CREATE|DELETE|UPDATE)\b/m);
+  for (const why of ["Roll back 4442 before 4329", "Roll back 4443 before 4329", "Synchronize that chat before rollback", "traveler still waits for the trip chat", "is back still waits for the trip chat"])
+    assert.ok(code.indexOf(why) > 0 && code.lastIndexOf(why) < changes, why);
+  assert.match(ROLLBACK, /-- 2026-12-16-4329-trip-chat-departure-resume\.sql: it gives those rows their start/);
 });
 
-describe("PROPOSED: a returned traveler keeps the start of the trip chat", { skip: !HAVE_DB }, () => {
+for (const { name, REPAIR } of REPAIRS) describe(`a returned traveler keeps the start of the trip chat (${name})`, { skip: !HAVE_DB }, () => {
   let w: World;
   const notices: string[] = [];
   before(async () => {
     w = await bookingOwnerWorld("chat_floor");
+    for (const sql of [noticesOff(), rollback(4440), RECOVERY_UNDO, rollback(4443)]) await w.root.all(sql); // they come off before 4329
     w.root.client.on("notice", (n) => { notices.push(String(n.message)); });
     await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',false) ON CONFLICT(flag) DO UPDATE SET enabled=false");
   });
@@ -70,9 +75,9 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     return Number(/given a chat start: (\d+)/.exec(notices.join("\n"))![1]);
   }
 
-  it("CONTROL: a row made while the reviewed rollback is in place shows the absence, also after 4329 is back", async () => {
+  it("CONTROL: a row made while 4329 is rolled back shows the absence, also after 4329 is back", async () => {
     const t = await returned();
-    await w.script(REVIEWED);
+    await w.script(UNCHECKED);
     await t.sync();
     assert.equal((await t.row()).trip_return_from_at, null);
     assert.equal(await t.shown(), 1);
@@ -90,14 +95,14 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     assert.equal(await repair(), 0, "a second run changes nothing");
   });
 
-  it("the proposed rollback refuses until the chat was synchronized, and then keeps the start", async () => {
+  it("the rollback refuses until the chat was synchronized, and then keeps the start", async () => {
     const t = await returned(), without = await returned(false);
-    await refused(PROPOSED, /not in the trip chat yet/);
+    await refused(ROLLBACK, /not in the trip chat yet/);
     assert.equal(await installed(), true);
     await t.sync("now()-interval '1 day'");
     const row = await t.row();
     assert.equal(row.trip_return_from_at, row.visible_from_at);
-    await w.script(PROPOSED); // the trip without a chat has no earlier messages and does not stop it
+    await w.script(ROLLBACK); // the trip without a chat has no earlier messages and does not stop it
     assert.equal(await installed(), false);
     const { trip_access_ended_at: _dropped, ...kept } = row;
     assert.deepEqual(await t.row(), kept);
@@ -110,7 +115,7 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   it("repairs only an open row of an accepted returned traveler, never with an earlier start", async () => {
     const stale = await returned(), closed = await returned(), gone = await returned(), done = await returned();
     await done.sync();
-    await w.script(REVIEWED);
+    await w.script(UNCHECKED);
     // A request that was slow, or an older client, named a time from before the return.
     await stale.sync("now()-interval '1 day'");
     await closed.sync();
@@ -136,22 +141,22 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     assert.equal(await stale.shown(), 0);
   });
 
-  it("the proposed rollback refuses while the chat recovery is installed or a returned traveler still waits for their chat", async () => {
+  it("the rollback refuses while the chat recovery is installed or a returned traveler still waits for their chat", async () => {
     // This one was in the chat before they left, and accepted while the protection was off.
     const t = await returned(true, true);
     assert.notEqual((await t.row()).trip_access_ended_at, null);
-    await refused(PROPOSED, /still waits for the trip chat/);
+    await refused(ROLLBACK, /still waits for the trip chat/);
     await w.root.all(RECOVERY);
-    await refused(PROPOSED, /remove the trip chat recovery/);
+    await refused(ROLLBACK, /Roll back 4442 before 4329/);
     await protect(true);
     try {
       const row = await t.row();
       assert.deepEqual([row.left_at, row.trip_access_ended_at], [null, null]);
-      await refused(PROPOSED, /remove the trip chat recovery/);
+      await refused(ROLLBACK, /Roll back 4442 before 4329/);
     } finally { await protect(false); }
     assert.equal(await installed(), true);
     await w.root.all(RECOVERY_UNDO);
-    await w.script(PROPOSED);
+    await w.script(ROLLBACK);
     assert.equal(await installed(), false);
     assert.equal(await t.shown(), 0);
     await w.script(migration(4329));
@@ -159,7 +164,7 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
 
   it("waits for nobody longer than its limit", async () => {
     const t = await returned();
-    await w.script(REVIEWED); await t.sync(); await w.script(migration(4329));
+    await w.script(UNCHECKED); await t.sync(); await w.script(migration(4329));
     const busy = await w.hold("SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", [t.trip]);
     try { await refused(REPAIR, /lock timeout/); } finally { await busy.release(); }
     assert.equal((await t.row()).trip_return_from_at, null);
@@ -197,7 +202,7 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
           assert.ok(interval.left_at);
           assert.equal(interval.trip_access_ended_at,interval.left_at);
           closed = interval.left_at;
-          await w.script(REVIEWED);
+          await w.script(UNCHECKED);
           assert.equal(await installed(),false);
           assert.equal(await w.root.one("SELECT left_at IS NOT NULL FROM public.message_thread_members WHERE thread_id=$1 AND user_id=$2", [thread,guest]),true);
           await w.script(migration(4329));

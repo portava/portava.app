@@ -9,11 +9,11 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bodyOf, fixture, md5, migration, rollback } from "./proposalFixtures.ts";
+import { bodyOf, chatsOff, fixture, md5, migration, noticesOff, rollback } from "./proposalFixtures.ts";
 
 const LAYER = migration(4427), UNDO = rollback(4427);
 const LIMIT = fixture("tripMemberLimitProposal"), LIMIT_UNDO = fixture("tripMemberLimitRollbackProposal");
-const CHAT = fixture("tripRemovedChatReturnProposal"), CHAT_UNDO = fixture("tripRemovedChatReturnRollbackProposal");
+const CHAT = migration(4443), CHAT_UNDO = rollback(4443);
 const CHANGED = ["trip_open_return_invite", "trip_close_return_invite", "trip_invitation_response_once"];
 const FUNCTIONS = `(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')||prosecdef||coalesce(proconfig::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace
   AND (proname LIKE 'trip_%' OR proname LIKE '%trip_chat%' OR proname='enforce_trip_max_members'))`;
@@ -51,6 +51,7 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
   let w: World, admin: string;
   before(async () => {
     w = await bookingOwnerWorld("record_again");
+    await w.root.all(CHAT_UNDO); // one case below installs it again
     const installed = await w.root.one<any>(CATALOG);
     await w.root.all(UNDO);
     assert.deepEqual((await w.root.one<any>(CATALOG)).checks, installed.checks, "the wider check stays after the rollback");
@@ -300,8 +301,8 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
     asBefore(t); // t.kept was read before the link was set, so this says: no link, everything else as it was
   });
 
-  for (const withDraft of [false, true]) it(`the chat ${withDraft ? "with the draft for removed travelers opens for the acceptance only" : "of 4329 stays closed for somebody who was removed"}`, async () => {
-    if (withDraft) await w.root.all(CHAT);
+  for (const with4443 of [false, true]) it(`the chat ${with4443 ? "with 4443 opens for the acceptance only" : "of 4329 stays closed for somebody who was removed"}`, async () => {
+    if (with4443) await w.root.all(CHAT);
     protect(true);
     try {
       const declined = record(), accepted = record(), over = record();
@@ -309,16 +310,16 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
       assert.equal(send(reply(declined, "decline"), "kernel").ok, true);
       isOver(over); assert.equal(giveBack(), 1);
       assert.equal(send(reply(accepted, "accept"), "kernel").ok, true);
-      assert.deepEqual([chatOpen(declined), chatOpen(over), chatOpen(accepted)], [false, false, withDraft]);
+      assert.deepEqual([chatOpen(declined), chatOpen(over), chatOpen(accepted)], [false, false, with4443]);
       protect(true); // turning the protection on again opens the chats that waited: not for a record
       assert.deepEqual([chatOpen(declined), chatOpen(over)], [false, false]);
-      if (withDraft) assert.equal(scalar(`SELECT visible_from_at>=(SELECT created_at FROM public.trip_members WHERE ${accepted.row}) FROM public.message_thread_members WHERE user_id='${accepted.guest}'`), "t", "from the acceptance on");
-    } finally { protect(false); if (withDraft) await w.root.all(CHAT_UNDO); }
+      if (with4443) assert.equal(scalar(`SELECT visible_from_at>=(SELECT created_at FROM public.trip_members WHERE ${accepted.row}) FROM public.message_thread_members WHERE user_id='${accepted.guest}'`), "t", "from the acceptance on");
+    } finally { protect(false); if (with4443) await w.root.all(CHAT_UNDO); }
   });
 
   it("goes in before or after the member limit draft, and comes off before 4328", async () => {
     asService("SELECT count(public.trip_close_return_invite(trip_id,user_id)) FROM public.trip_members WHERE role='invited' AND status='invited'"); // what earlier cases left open
-    await refused(rollback(4328), /4328: unexpected/);
+    await refused(rollback(4328), /Roll back 4427 before 4328/);
     await w.root.all(LIMIT);
     const t = record();
     exec(`UPDATE public.trips SET max_members=2 WHERE id='${t.trip}'`);
@@ -339,7 +340,13 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
     await w.root.all(LAYER);
     await w.root.all(LIMIT_UNDO);
     await w.root.all(UNDO);
+    // The chat rules of 4329 read what 4328 records, so that file goes back in between.
+    await refused(rollback(4328), /Roll back 4440 before 4328/);
+    for (const sql of [noticesOff(), rollback(4440), rollback(4442)]) await w.root.all(sql);
+    await refused(rollback(4328), /Roll back 4329 before 4328/);
+    await w.root.all(chatsOff());
     await w.root.all(rollback(4328).replace(/COMMIT;\s*$/, "ROLLBACK;"));
+    for (const n of [4329, 4440, 4441, 4442]) await w.root.all(migration(n));
   });
 
   it("the rollback leaves the catalog as it was, apart from the wider check on the history", async () => {

@@ -1,10 +1,18 @@
 BEGIN;
+-- 4427 rewrote these functions. Its rollback gives the 4328 texts back. 4329 opens a returned traveler's chat only for
+-- the invitation that these functions record. Without them it would keep everybody who comes back out of the chat.
+-- 4440 keeps the place of somebody who leaves for the return invitation of this file, the only way back.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_return_unanswered_records()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4427 before 4328'; END IF;
+ IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4440 before 4328'; END IF;
+ IF to_regprocedure('public.guard_trip_chat_access()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4329 before 4328'; END IF;
+END $order$;
 -- Pause invitations and responses first. Never downgrade with a pending
 -- return because older clients cannot enforce its generation. Preserve
 -- history and used keys for reapplication.
 DO $guard$
 BEGIN
-  LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE;
+  LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
   IF EXISTS (SELECT FROM public.trip_members m JOIN public.trip_return_invitations r
     ON (r.trip_id,r.traveler_id,r.invited_at)=(m.trip_id,m.user_id,m.created_at)
     WHERE m.role='invited' AND m.status='invited') THEN
@@ -130,4 +138,5 @@ END $patch$;
 DROP POLICY trip_keep_inactive_memberships ON public.trip_members;
 DROP FUNCTION public.trip_close_return_invite(uuid,uuid);
 DROP FUNCTION public.trip_open_return_invite(uuid,uuid,uuid,text,jsonb);
+DELETE FROM public.schema_migration_ledger WHERE filename='4328_trip_return_invitations.sql';
 COMMIT;

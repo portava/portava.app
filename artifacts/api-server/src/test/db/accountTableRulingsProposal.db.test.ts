@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { groupDigest, PROPOSAL_GROUPS, stepsDigest, TABLE_PROPOSALS, type RulingStep, type TableProposal } from "../../lib/deletion/proposals/index.js";
-import { renderTableRulings, rulingList, rulingProblems, RULINGS_FILE } from "../../scripts/renderTableRulings.js";
+import { effectiveRulings, renderTableRulings, rulingList, rulingProblems, RULINGS_FILE } from "../../scripts/renderTableRulings.js";
 import { approvedWork } from "../../services/accountDeletion/approvedRulings.js";
 import { HAVE_DB } from "./localDb.js";
 import { proposal, refused, tableRulingsWorld, type Claim, type Json } from "./tableRulingsWorld.js";
@@ -58,7 +58,11 @@ const SAMPLE = [
 
 describe("the list in the migration", () => {
   it("is exactly what is proposed today, and nothing else in the file is rendered", () => {
-    assert.equal(FILE, renderTableRulings(), "run src/scripts/renderTableRulings.ts --write");
+    assert.equal(effectiveRulings(), renderTableRulings(), "the list after 4420 and 4504 matches the worker");
+    assert.throws(() => effectiveRulings(FILE + FILE), /one matching Buddy rule/);
+    assert.throws(() => effectiveRulings(FILE.replace('"activity_events":', '"other_table":')), /function digest mismatch/);
+    const delta = sql("migrations/4504_account_suggested_place_ruling");
+    assert.throws(() => effectiveRulings(FILE, delta.replace('"meeting_place"', '"other_field"')), /function digest mismatch/);
     const [marked, plain] = [renderTableRulings(SAMPLE), renderTableRulings([])].map((sql) => sql.replace(/-- @@ rendered list: begin\n[\s\S]*-- @@ rendered list: end\n/, ""));
     assert.equal(marked, plain); assert.equal(marked, FILE.replace(/-- @@ rendered list: begin\n[\s\S]*-- @@ rendered list: end\n/, ""));
     assert.throws(() => renderTableRulings(SAMPLE, FILE.replace("-- @@ rendered list: end\n", "")), /two marks/);
