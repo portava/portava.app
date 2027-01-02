@@ -161,7 +161,7 @@ export async function loadPreferences(
 
 /** Effective pulse visibility for a user given their mode + override. */
 export function effectivePulseVisibility(prefs: UserLocationPreferences): PulseVisibility {
-  if (prefs.sharingPaused) return "no_location";
+  if (!isSharingActive(prefs)) return "no_location";
   if (prefs.pulseVisibility) return prefs.pulseVisibility;
   return MODE_DEFAULT_PULSE_VISIBILITY[prefs.locationMode];
 }

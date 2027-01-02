@@ -40,7 +40,7 @@ import { FindYourCircleConsentSheet } from '../../../src/components/FindYourCirc
 import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../src/features/telegraph/presence/invisibleMode'; import { changeLocationPrivacy } from '../../../src/services/changeLocationPrivacy.ts';
 import { useSession } from '../../../src/context/SessionContext'; import { CrewSharesInView } from '../../../src/features/trips/crew/CrewSharesInView';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
-import { discoveryDefault, discoveryLine, pulseDefault, pulseLine, VISIBILITY_LABELS } from '../../../src/lib/locationModeWords.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
+import { DISCOVERY_OPTIONS, discoveryChoice, discoveryDefault, discoveryLine, pulseDefault, pulseLine, VISIBILITY_LABELS } from '../../../src/lib/locationModeWords.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 // ── Location constants (verbatim from settings/location.tsx) ────────────────
 
@@ -387,7 +387,7 @@ function LocationAvailabilityScreenInner() {
             <SettingsDivider />
             <SettingsRow
               title="Discovery"
-              subtitle={discoveryLine(prefs.locationMode, prefs.discoveryVisibility)}
+              subtitle={discoveryLine(prefs.locationMode, prefs.discoveryVisibility, prefs.sharingPaused)}
               onPress={() => setShowDiscoverySheet(true)}
             />
           </SettingsSection>
@@ -572,11 +572,9 @@ function LocationAvailabilityScreenInner() {
           title="Discovery Visibility"
           options={[
             { key: '__inherit__', label: 'Default (follow mode)', desc: discoveryDefault(prefs.locationMode), selected: !prefs.discoveryVisibility },
-            ...ORDERED_VISIBILITY.slice(0, 3).map((v) => ({
-              key: v,
-              label: VISIBILITY_LABELS[v],
-              desc: VISIBILITY_DESCRIPTIONS[v],
-              selected: prefs.discoveryVisibility === v,
+            ...DISCOVERY_OPTIONS.map((option) => ({
+              ...option,
+              selected: discoveryChoice(prefs.discoveryVisibility) === option.key,
             })),
           ]}
           onSelect={(k) => {

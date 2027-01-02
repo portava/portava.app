@@ -77,3 +77,21 @@ it('names pages the route registry knows', () => {
   const paths = PORTAVA_ROUTES.map(route => route.path);
   expect(paths).toEqual(expect.arrayContaining(['reminders/index', 'settings/privacy-policy']));
 });
+
+it.each([
+  ['https://policy.privacy-fixture.com/privacy', 'Privacy policy and identity checks', 'Privacy policy'],
+  ['https://placeholder.example.org/privacy', 'How identity checks work', 'About identity checks'],
+])('keeps the profile entry and privacy page consistent with %s', async (policy, summary, heading) => {
+  const oldPolicy = process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL;
+  try {
+    process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = policy;
+    await openHub();
+    expect(screen.getByText(summary)).toBeTruthy();
+    expect(screen.queryByText(/approval pending/i)).toBeNull();
+    await act(async () => { await fireEvent.press(screen.getByRole('button', { name: /^Privacy information/ })); });
+    expect(await screen.findByText(heading)).toBeTruthy();
+  } finally {
+    if (oldPolicy === undefined) delete process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL;
+    else process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = oldPolicy;
+  }
+});

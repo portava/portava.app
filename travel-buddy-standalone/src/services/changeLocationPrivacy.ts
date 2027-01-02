@@ -18,7 +18,7 @@ export interface LocationPrivacyChange {
   shares?: CrewShareInView[] | null;
 }
 
-const DECIDES_WHO_SEES: ReadonlyArray<keyof LocationPrivacy> = ['sharingPaused', 'locationMode', 'discoveryVisibility'];
+const DECIDES_WHO_SEES: ReadonlyArray<keyof LocationPrivacy> = ['sharingPaused', 'locationMode', 'discoveryVisibility', 'pulseVisibility', 'trustedCircleShare', 'hotelBlurEnabled'];
 export const hidesFromCrew = (p: LocationPrivacy): boolean => p.sharingPaused || p.locationMode === 'off';
 
 export async function changeLocationPrivacy(previous: LocationPrivacy, patch: Partial<LocationPrivacy>): Promise<LocationPrivacyChange> {

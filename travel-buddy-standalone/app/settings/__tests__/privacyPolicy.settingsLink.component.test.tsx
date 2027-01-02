@@ -73,14 +73,28 @@ describe('TV-7c — Settings privacy information entry', () => {
       refreshAccountStatus: jest.fn(async () => {}),
     };
     jest.mocked(useSession).mockReturnValue(value);
-    const screen = await render(<Settings />);
+    const oldPolicy = process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL;
+    try {
+      delete process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL;
+      const screen = await render(<Settings />);
 
-    const link = screen.getByRole('link', { name: 'Privacy information' });
-    expect(link.props.accessibilityHint).toMatch(/not an approved privacy policy/i);
-    await fireEvent.press(link);
-    expect(router.push).toHaveBeenCalledWith('/settings/privacy-policy');
-    expect(router.push).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Privacy settings')).toBeTruthy();
-    await screen.unmount();
+      const link = screen.getByRole('link', { name: 'Privacy information' });
+      expect(link.props.accessibilityHint).toMatch(/what Rumazi keeps/i);
+      expect(screen.getByText('How identity checks work')).toBeTruthy();
+      await fireEvent.press(link);
+      expect(router.push).toHaveBeenCalledWith('/settings/privacy-policy');
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Privacy settings')).toBeTruthy();
+
+      process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = 'https://policy.privacy-fixture.com/privacy';
+      await screen.rerender(<Settings />);
+      expect(screen.getByText('Privacy policy and identity checks')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Privacy information' }).props.accessibilityHint).toMatch(/open the privacy policy/i);
+      expect(screen.queryByText(/approval pending/i)).toBeNull();
+      await screen.unmount();
+    } finally {
+      if (oldPolicy === undefined) delete process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL;
+      else process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = oldPolicy;
+    }
   });
 });

@@ -14,17 +14,17 @@ import { AccessibilityInfo, DeviceEventEmitter, Platform, ScrollView, StyleSheet
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Router ────────────────────────────────────────────────────────────────────
-// NOTE: intentionally exhaustive — test only exercises push/replace navigation; spreading
+// NOTE: intentionally exhaustive — test only exercises the mocked navigation methods; spreading
 // requireActual would pull in real Expo Router internals that crash the test renderer.
 jest.mock('expo-router', () => ({
-  router: { replace: jest.fn(), push: jest.fn() },
+  router: { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn() },
   useLocalSearchParams: jest.fn().mockReturnValue({}),
 }));
 
 // ── Safe area ─────────────────────────────────────────────────────────────────
-// NOTE: intentionally exhaustive — only the insets hook is used by this screen;
-// requireActual pulls in native modules unavailable in the Jest environment.
+// The privacy navigation tests use the native stack's SafeAreaProvider.
 jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
@@ -141,6 +141,11 @@ jest.mock('../../../constants/loginBackgrounds', () => ({
 }));
 
 // ─────────────────────────────────────────────────────────────────────────────
+
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import PrivacyInformationScreen from '../../settings/privacy-policy';
+import { PORTAVA_ROUTES } from '../../../src/navigation/portavaRoutes';
 
 import SignIn from '../sign-in';
 import { moveTo, photoIsThere } from './photoGoesUp.ts';
@@ -854,4 +859,41 @@ it('puts paper and a dark clock over the form once the photograph has gone up', 
   expect(screen.queryByTestId('clock-ground')).toBeNull();
   await moveTo(screen.getByLabelText('Email'), 301);
   expect(screen.getByTestId('clock-ground')).toBeTruthy();
+});
+
+it.each(['sign-in', 'registration', 'recovery'])('opens public privacy information and returns to %s without submitting the form', async mode => {
+  const { router } = jest.requireMock('expo-router');
+  const api = jest.requireMock('../../../src/services/auth');
+  type PrivacyStack = { '/(auth)/sign-in': undefined; '/settings/privacy-policy': undefined };
+  const nav = createNavigationContainerRef<PrivacyStack>();
+  const Stack = createNativeStackNavigator<PrivacyStack>();
+  jest.clearAllMocks();
+  router.push.mockImplementation((href: '/settings/privacy-policy') => nav.navigate(href));
+  router.canGoBack.mockImplementation(() => nav.canGoBack());
+  router.back.mockImplementation(() => nav.goBack());
+  await render(
+    <NavigationContainer ref={nav}>
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="/(auth)/sign-in" component={SignIn} />
+        <Stack.Screen name="/settings/privacy-policy" component={PrivacyInformationScreen} />
+      </Stack.Navigator>
+    </NavigationContainer>,
+  );
+  if (mode === 'registration') await fireEvent.press(screen.getByLabelText('Create your Passport'));
+  if (mode === 'recovery') await fireEvent.press(screen.getByText('Forgot password?'));
+  const email = 'traveler@example.invalid';
+  await fireEvent.changeText(screen.getByLabelText('Email'), email);
+  expect(router.push).not.toHaveBeenCalled();
+  await act(async () => { await fireEvent.press(screen.getByRole('link', { name: 'Privacy information' })); });
+  expect(nav.getCurrentRoute()?.name).toBe('/settings/privacy-policy');
+  expect(PORTAVA_ROUTES.find(route => route.path === 'settings/privacy-policy')?.requiresAuth).toBe(false);
+  expect(await screen.findByTestId('privacy-information-content')).toBeTruthy();
+  expect(screen.queryByText('Related settings')).toBeNull();
+  await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'Back' })); });
+  expect(nav.getCurrentRoute()?.name).toBe('/(auth)/sign-in');
+  expect(screen.getByLabelText('Email').props.value).toBe(email);
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(api.signIn).not.toHaveBeenCalled();
+  expect(api.signUp).not.toHaveBeenCalled();
+  expect(api.requestPasswordReset).not.toHaveBeenCalled();
 });

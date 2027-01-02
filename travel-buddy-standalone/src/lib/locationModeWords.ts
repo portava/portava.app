@@ -45,8 +45,20 @@ export function discoveryDefault(mode: LocationMode): string {
   return duringActivity ? `${VISIBILITY_LABELS[usually]}, ${VISIBILITY_LABELS[duringActivity]} during an activity` : VISIBILITY_LABELS[usually];
 }
 
-/** The line under "Discovery": the choice and what the mode makes of one that is wider, or the default. */
-export function discoveryLine(mode: LocationMode, chosen: LocationVisibility | null): string {
+/** Map positions have two levels of precision. Older clients can also send post-specific words for the area grid. */
+export const DISCOVERY_OPTIONS = [
+  { key: 'city_only', label: 'City only', desc: 'Show your approximate position at city level.' },
+  { key: 'neighborhood', label: 'Neighborhood', desc: 'Show your approximate area, even if your location mode is City only.' },
+  { key: 'no_location', label: 'No location', desc: 'Hide your position on the traveler map. Your availability is hidden from everyone, including your crew.' },
+] as const;
+export function discoveryChoice(chosen: LocationVisibility | null) {
+  return chosen === 'venue_tagged' || chosen === 'exact_hidden' ? 'neighborhood' : chosen;
+}
+
+/** The line under Discovery shows the saved choice and any stricter mode in force. */
+export function discoveryLine(mode: LocationMode, choice: LocationVisibility | null, paused = false): string {
+  const chosen = discoveryChoice(choice);
+  if (paused && chosen !== 'no_location') return `${chosen ? VISIBILITY_LABELS[chosen] : 'Default'}. Hidden while sharing is paused`;
   if (!chosen) return `Default (${discoveryDefault(mode)})`;
   const label = VISIBILITY_LABELS[chosen];
   if (chosen === 'no_location') return label;

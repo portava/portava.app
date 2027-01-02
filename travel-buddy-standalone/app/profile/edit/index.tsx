@@ -12,7 +12,7 @@ import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
-
+import { privacyEntryDetails } from '../../../src/lib/privacyInformation';
 const ICON = 18;
 
 export default function EditSettingsHub() {
@@ -99,7 +99,7 @@ export default function EditSettingsHub() {
         <SettingsRow
           icon={<FileText size={ICON} color={PP.ink} />}
           title="Privacy information"
-          subtitle="Identity-check data flow · Policy approval pending"
+          {...privacyEntryDetails()}
           onPress={go('/settings/privacy-policy')}
         />
       </SettingsSection>

@@ -131,19 +131,49 @@ describe("one truth", () => {
     assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "full_sharing");
     await save(db, { location_privacy_mode: "city_only" });
     const real = db.tables.location_preferences[0]!;
-    // 'everyone' is how the table says "no choice of its own": the column takes no null (locationPreferencesRow.db.test.ts).
-    assert.deepEqual([real.pulse_visibility, real.discovery_visibility], ["everyone", "no_location"]);
+    assert.deepEqual([real.pulse_visibility, real.discovery_visibility], ["city_only", "no_location"]);
     assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "city_only");
   });
 
-  it("location: 'City only' takes back 'Exact hidden' too, which is an area and not the city", async () => {
+  it("location: Exact hidden shows an area in Discovery and hides the place entirely on Pulse", async () => {
     for (const column of ["pulse_visibility", "discovery_visibility"]) {
       const db = world(); db.tables.location_preferences = [{ user_id: ME, location_mode: "city_only", sharing_paused: false, pulse_visibility: "everyone", discovery_visibility: "everyone", [column]: "exact_hidden" }];
-      assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "full_sharing", column);
+      const pulse = column === "pulse_visibility";
+      assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, pulse ? "city_only" : "full_sharing", column);
       await save(db, { location_privacy_mode: "city_only" });
-      assert.equal(db.tables.location_preferences[0]![column], "everyone");
+      assert.equal(db.tables.location_preferences[0]![column], pulse ? "exact_hidden" : "everyone");
       assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "city_only", column);
     }
+  });
+
+  it("a concurrent pause or Off stops an older Compass save from resuming sharing", async () => {
+    for (const choice of ["city_only", "full_sharing"]) {
+      for (const stop of [{ sharing_paused: true }, { location_mode: "off" }]) {
+        const db = world({ location_privacy_mode: "private" });
+        const settings = { user_id: ME, location_mode: "nearby", sharing_paused: false, pulse_visibility: "venue_tagged", discovery_visibility: "neighborhood" };
+        const expected = { ...settings, ...stop };
+        db.tables.location_preferences = [settings];
+        let writes = 0;
+        db.beforeUpdate = (table) => {
+          if (table === "location_preferences" && ++writes === 2) Object.assign(settings, stop);
+        };
+        assert.ok((await save(db, { location_privacy_mode: choice })).error);
+        assert.deepEqual(settings, expected);
+        assert.equal(stored(db).location_privacy_mode, "private");
+      }
+    }
+  });
+
+  it("a newer hide on another device survives a simultaneous City only save", async () => {
+    const db = world();
+    const settings = { user_id: ME, location_mode: "nearby", sharing_paused: false, pulse_visibility: "venue_tagged", discovery_visibility: "neighborhood" };
+    db.tables.location_preferences = [settings];
+    let writes = 0;
+    db.beforeUpdate = (table) => {
+      if (table === "location_preferences" && ++writes === 2) settings.pulse_visibility = settings.discovery_visibility = "nobody";
+    };
+    assert.equal((await save(db, { location_privacy_mode: "city_only" })).error, null);
+    assert.deepEqual([settings.location_mode, settings.pulse_visibility, settings.discovery_visibility], ["city_only", "nobody", "nobody"]);
   });
 
   it("location: an old 'private' wins, an old 'full sharing' opens nothing, unread is no answer", async () => {

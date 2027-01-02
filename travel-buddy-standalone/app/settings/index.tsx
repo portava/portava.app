@@ -30,7 +30,7 @@ import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { InputAssistanceSettings } from '../../src/platform/input-assistance/components/InputAssistanceSettings';
 import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
-
+import { privacyEntryDetails } from '../../src/lib/privacyInformation';
 export default function Settings() {
   const scope = usePrivateSurfaceKey();
   const { userId } = useSession();
@@ -48,7 +48,7 @@ function ViewerSettings() {
   const [selfRecoverableUntil, setSelfRecoverableUntil] = useState<string | null>(null);
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const [killSwitchCount, setKillSwitchCount] = useState(0);
-
+  const privacyEntry = privacyEntryDetails();
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       if (!owner || !current() || data.session?.user?.id !== userId || !userId) return;
@@ -547,10 +547,10 @@ function ViewerSettings() {
         <SettingsRow
           icon={<RowIcon of={ShieldCheck} />}
           title="Privacy information"
-          subtitle="Identity-check data flow · Policy approval pending"
+          subtitle={privacyEntry.subtitle}
           accessibilityRole="link"
           accessibilityLabel="Privacy information"
-          accessibilityHint="Opens identity-check information, not an approved privacy policy."
+          accessibilityHint={privacyEntry.accessibilityHint}
           onPress={() => router.push('/settings/privacy-policy')}
         />
       </SettingsSection>

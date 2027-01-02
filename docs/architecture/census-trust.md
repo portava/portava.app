@@ -6151,3 +6151,15 @@ Headline unchanged: 90 BUILT-AND-CORRECT, 15 BUILT-BUT-WRONG, 1 NOT-BUILT, 2 CAN
 - Line 4157 (TV-4b). A messaging restriction from the moderation page is in the list that the restricted person sees, and can be appealed (`artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:1183#it is stored once, without the administrator's words, and can be appealed`). When the appeal is upheld, the hold on the setting ends with it (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:625#export async function moderationMessagingEnded(`). The reasons named there stand, and TV-4b stays W.
 
 The passages of `routes/profile.ts` that this census cites, on age, the verified mark and translation, did not change.
+
+## Privacy information before sign-in, 2 January 2027
+
+TV-7c remains **W**. The identity-check explanation is accessible from sign-in, Edit & Settings and
+Settings. A configured policy link changes the entry text. Without it, readers still see what Rumazi
+keeps, the order of the deletion requests and which failed or expired checks the 90-day cleanup targets.
+The page offers configured public support and deletion links before sign-in. It reserves personal
+settings for signed-in readers.
+
+The public policy page still carries its draft notice, and its new text and the public support and deletion
+pages are not in this version. The component tests use example destinations. None of this establishes
+publication of an approved policy containing the identity-check disclosure.

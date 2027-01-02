@@ -181,8 +181,9 @@ export function travelStylesInUse(onProfile: unknown, choices: Pick<CompassChoic
   return unique([...strings(onProfile), ...choices.travelStyles]);
 }
 
-/** The settings screen can open the map or posts wider than the mode; "City only" must not leave that standing. */
-export const WIDER_THAN_CITY: readonly unknown[] = ["neighborhood", "venue_tagged", "exact_hidden"];
+/** Exact hidden is an approximate area on the map, but removes the entire place on Pulse. */
+export const widerThanCity = (surface: "pulse" | "discovery", word: unknown) =>
+  word === "neighborhood" || word === "venue_tagged" || (surface === "discovery" && word === "exact_hidden");
 
 /** What the page shows as location privacy: the real setting, or a stricter one that was saved here before. "Trusted circle" shows people nearby nothing, also with a wider Discovery: of the page's three it is "City only". */
 export function locationPrivacyInUse(
@@ -191,7 +192,7 @@ export function locationPrivacyInUse(
 ): LocationPrivacyMode {
   if (stored === "private" || row?.sharing_paused === true || row?.location_mode === "off") return "private";
   const mode = row?.location_mode ?? "city_only";
-  const opened = WIDER_THAN_CITY.includes(row?.pulse_visibility) || (mode !== "trusted_circle_live" && WIDER_THAN_CITY.includes(row?.discovery_visibility));
+  const opened = widerThanCity("pulse", row?.pulse_visibility) || (mode !== "trusted_circle_live" && widerThanCity("discovery", row?.discovery_visibility));
   return opened || mode === "nearby" || mode === "live_during_activity" ? "full_sharing" : "city_only";
 }
 

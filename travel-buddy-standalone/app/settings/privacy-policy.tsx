@@ -7,8 +7,8 @@ import { SettingsHeader } from '../../src/components/settings/SettingsUI.tsx';
 import { VERIFICATION_KEPT, VERIFICATION_NEVER_STORED } from '../../src/lib/verificationDisclosure';
 import { brand, corner, voice } from '../../src/theme/brand.ts';
 import { space, radius, layout } from '../../src/theme/tokens';
-import { publicOwnerLink } from '../../src/lib/publicOwnerLink';
-
+import { privacyDestinations } from '../../src/lib/privacyInformation';
+import { useSession } from '../../src/context/SessionContext';
 function Paragraph({ children }: { children: React.ReactNode }) {
   return <Text selectable style={styles.body}>{children}</Text>;
 }
@@ -25,10 +25,10 @@ function Section({ title, large, children }: { title: string; large?: boolean; c
 export default function PrivacyInformationScreen() {
   const insets = useSafeAreaInsets();
   const [linkError, setLinkError] = useState<string | null>(null);
-  // Configure only after the owner approves the published policy and operating contacts.
-  const policy = publicOwnerLink(process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL);
-  const providerPolicy = publicOwnerLink(process.env.EXPO_PUBLIC_IDENTITY_PROVIDER_PRIVACY_URL);
-  const privacyContact = publicOwnerLink(process.env.EXPO_PUBLIC_PRIVACY_CONTACT_URL);
+  const { isAuthed } = useSession();
+  const { policy, providerPolicy, privacyContact, support, accountDeletion } = privacyDestinations();
+  const showHelp = !!(support || accountDeletion);
+
   async function openLink(url: string) {
     setLinkError(null);
     try { await Linking.openURL(url); }
@@ -41,7 +41,7 @@ export default function PrivacyInformationScreen() {
 
   function goBack() {
     if (router.canGoBack()) router.back();
-    else router.replace('/settings');
+    else router.replace(isAuthed ? '/profile/edit' : '/(auth)/sign-in');
   }
 
   return (
@@ -52,19 +52,19 @@ export default function PrivacyInformationScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxxl }]}
       >
         <View style={styles.notice}>
-          <Section large title={policy ? 'Published privacy policy' : 'About identity checks'}>
+          <Section large title={policy ? 'Privacy policy' : 'About identity checks'}>
             {policy ? <>
-              <Paragraph>Read the published privacy policy below. This screen also explains the documented identity-check flow.</Paragraph>
+              <Paragraph>Read Rumazi’s privacy policy or learn how identity checks work below.</Paragraph>
               {externalLink('Read privacy policy', policy)}
             </> : <Paragraph>
-              This page explains identity checks only. A full privacy policy is not available here yet.
+              You can read how identity checks work. A full privacy policy is not available here yet.
             </Paragraph>}
           </Section>
         </View>
         {linkError ? <Text accessibilityRole="alert" style={styles.body}>{linkError}</Text> : null}
         {providerPolicy ? <Section title="Verification service privacy">{externalLink('Verification service privacy policy', providerPolicy)}</Section> : null}
         {privacyContact ? <Section title="Privacy contact">{externalLink('Contact about privacy', privacyContact)}</Section> : null}
-
+        {showHelp ? <AccountHelp support={support} accountDeletion={accountDeletion} externalLink={externalLink} /> : null}
         <Section title="How an identity check works">
           <Paragraph>
             When you choose an identity check, Rumazi creates a session associated with your account
@@ -79,11 +79,11 @@ export default function PrivacyInformationScreen() {
         </Section>
 
         <Section title="What the identity check never stores">
-          <Paragraph>Rumazi’s identity-check records do not store:</Paragraph>
+          <Paragraph>Rumazi leaves the following details out of your identity-check record.</Paragraph>
           {VERIFICATION_NEVER_STORED.map((item) => <Paragraph key={item.label}>• {item.label}</Paragraph>)}
           <Paragraph>
             This describes the identity check only. A birth date you enter separately in your profile
-            is a different field; this is not a claim that Rumazi never stores any birth date.
+            has its own field in that profile.
           </Paragraph>
         </Section>
 
@@ -99,8 +99,8 @@ export default function PrivacyInformationScreen() {
         <Section title="Deletion and retention boundaries">
           <Paragraph>
             Account deletion includes asking the verification service to delete its copy before
-            deleting Rumazi’s verification records. A provider request can fail; it is not confirmation
-            of completed erasure. The account-deletion request is in Settings → Account → Delete account.
+            deleting Rumazi’s verification records. A provider request can fail. Sending a request does not confirm
+            completed erasure. Request deletion in Edit &amp; Settings → Account → Delete account.
           </Paragraph>
           <Paragraph>
             The documented cleanup targets failed or expired checks older than 90 days, measured from
@@ -108,8 +108,8 @@ export default function PrivacyInformationScreen() {
             that cleanup has run or guarantee when a provider deletes its copy.
           </Paragraph>
           <Paragraph>
-            Moderation history is separate: deleting verification records does not itself delete
-            reports or moderation actions.
+            Moderation history is separate. Deleting verification records leaves reports and moderation
+            actions in place.
           </Paragraph>
         </Section>
 
@@ -117,7 +117,7 @@ export default function PrivacyInformationScreen() {
           Reading this information does not give consent to a new use of your data or start an identity check.
         </Paragraph>
 
-        <Section title="Related settings">
+        {isAuthed ? <Section title="Related settings">
           <Pressable
             accessibilityRole="link"
             accessibilityLabel="Privacy settings"
@@ -136,9 +136,31 @@ export default function PrivacyInformationScreen() {
           >
             <Text style={styles.linkText}>Identity verification</Text><ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} />
           </Pressable>
-        </Section>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Account settings"
+            accessibilityHint="Download your data or request account deletion."
+            onPress={() => router.push('/profile/edit/account')}
+            style={({ pressed }) => [styles.link, pressed && { opacity: layout.pressedOpacity }]}
+          >
+            <Text style={styles.linkText}>Account settings</Text><ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} />
+          </Pressable>
+        </Section> : null}
       </ScrollView>
     </View>
+  );
+}
+
+function AccountHelp({ support, accountDeletion, externalLink }: {
+  support: string | null;
+  accountDeletion: string | null;
+  externalLink: (label: string, url: string) => React.ReactNode;
+}) {
+  return (
+    <Section title="Account help">
+      {support ? externalLink('Contact support', support) : null}
+      {accountDeletion ? externalLink('Request account deletion online', accountDeletion) : null}
+    </Section>
   );
 }
 

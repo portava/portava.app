@@ -150,3 +150,31 @@ describe('a choice that the server cannot store yet', () => {
     expect(Alert.alert).toHaveBeenCalledWith('Save failed', 'Could not save preferences. Please try again.');
   });
 });
+
+it('Discovery offers map precision and hiding, independent of the place shown on posts', async () => {
+  await open('nearby', { pulseVisibility: 'exact_hidden', discoveryVisibility: 'venue_tagged' });
+  expect(rowText('Discovery')).toBe('Neighborhood');
+  await press('button', 'Discovery');
+  expect(screen.getByRole('radio', { name: /^Neighborhood/ }).props.accessibilityState.checked).toBe(true);
+  expect(screen.queryByRole('radio', { name: /^Venue tagged/ })).toBeNull();
+  await press('radio', /^No location/);
+  expect(sent).toEqual([{ discoveryVisibility: 'no_location' }]);
+  expect(rowText('Pulse posts')).toBe('Exact hidden');
+  expect(rowText('Discovery')).toBe('No location');
+  expect(screen.getByTestId('location-invisible-mode-notice')).toBeTruthy();
+  await press('button', 'Discovery');
+  await press('radio', /^Default/);
+  expect(sent[1]).toEqual({ discoveryVisibility: null });
+  expect(rowText('Discovery')).toBe('Default (Neighborhood)');
+});
+
+it('reads the stored Pulse limit again when the save reply was lost', async () => {
+  await open('nearby', { pulseVisibility: 'no_location', discoveryVisibility: 'city_only' });
+  patchReply = () => { stored.pulseVisibility = 'neighborhood'; throw new Error('reply lost'); };
+  await press('button', 'Pulse posts');
+  await press('radio', /^Neighborhood/);
+  expect(sent).toEqual([{ pulseVisibility: 'neighborhood' }]);
+  expect(rowText('Pulse posts')).toBe('Neighborhood');
+  expect(rowText('Discovery')).toBe('City only');
+  expect(Alert.alert).not.toHaveBeenCalled();
+});

@@ -2779,7 +2779,7 @@
         "artifacts/api-server/src/test/telegraphSharedCardTruth.test.ts": "cec3d33972614792009da2fdb51b416f4500ddbd",
         "artifacts/api-server/src/test/telegraphSharedContext.test.ts": "9e9b4e6d30c7a0f1d812d509154c4a3cef05577c",
         "travel-buddy-standalone/app/circle-presence.tsx": "fa676256fbe88b00ec8096eec3448e28fa3a1c91",
-        "travel-buddy-standalone/app/profile/edit/location.tsx": "b0100a20f277aaf23106742064c7241add84d883",
+        "travel-buddy-standalone/app/profile/edit/location.tsx": "4ea8f1a5e1f52ff68e5314dda765b05a8f382f84",
         "travel-buddy-standalone/src/components/CompassCardMessage.tsx": "e928e2208c6d7e4a00a8f1c860ccc96060a0b65d",
         "travel-buddy-standalone/src/components/MessageMediaBubble.tsx": "56d8bb2aef38a47e261e36fe10ea57c67bdeda07",
         "travel-buddy-standalone/src/components/PostCardMessage.tsx": "26b3ddad7d62d02f0c6f58c37a55a6fd35ac493e",
@@ -3187,7 +3187,8 @@
       "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
       "review20270101ClockIntegration": "Include the 1,235-file Telegraph inventory and the clock and upload checks from 98a55ba88f. The request age and shared location end use live time. The upload test also checks the operation identifier.",
       "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. The route tests cover both outcomes and an unavailable command. The SQL is local and unnumbered. No new interface, message type, or verified rollout follows.",
-      "review20270102HeldMigrations": "The inventory was derived again: 1,233 migration files instead of 1,235, because 4466 and 4505 are held outside the chain. Neither names a messaging table, and the 77 files that do are the same. frozenMigrationRoots.ts pins the four held SQL files by hash; no older entry changed. No row moves."
+      "review20270102HeldMigrations": "The inventory was derived again: 1,233 migration files instead of 1,235, because 4466 and 4505 are held outside the chain. Neither names a messaging table, and the 77 files that do are the same. frozenMigrationRoots.ts pins the four held SQL files by hash; no older entry changed. No row moves.",
+      "review20270102Privacy": "Location & Availability offers No location for Discovery beside city and neighborhood, and says when sharing is paused. The invisible mode predicate, the planner exception and the readers of availability still govern T29 and T421. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3470,7 +3471,7 @@
         "artifacts/api-server/src/compass/CompassEventAccess.ts": "861263a49d41010835daa0568c676a217cbe343f",
         "artifacts/api-server/src/compass/CompassActiveUserRewardEngine.ts": "fc3b1609802822c058b2bb5c8c84f9a79ab0195e",
         "artifacts/api-server/src/domain/trips/services/TripSignals.ts": "c415cd63a807614c05eb66c6a25d665601966baf",
-        "artifacts/api-server/src/compass/CompassPreferencesStore.ts": "f539f6173bd01746477dccc7690ccc597c9ee6f6",
+        "artifacts/api-server/src/compass/CompassPreferencesStore.ts": "68c4ef959a87bff6ea901cf5c05c7eafd12e5434",
         "artifacts/api-server/src/domain/trips/services/TripRescue.ts": "133c6e59fd25351e04952792d40fc0900680a753",
         "artifacts/api-server/src/test/compass-ui-blocks.test.ts": "da6de7e2add29e29960943ce1c1800aaf208a347",
         "artifacts/api-server/src/compass/ProjectedMemoryPrompt.ts": "0302ed00dc691d71d02789ee521635e52f3c03e1",
@@ -3662,7 +3663,8 @@
       "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES.",
       "review20270101PausedPlace": "2027-01-01: a call for help from somebody who had paused sharing takes the place of before the pause away, as it does with a place whose time is over, and the chat header calls a place old by the same rule as the circle's own list. NO ROW MOVES.",
       "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
-      "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. There is no change to references, location permissions, mapping or projections."
+      "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. There is no change to references, location permissions, mapping or projections.",
+      "review20270102Privacy": "CompassPreferencesStore checks the saved visibility before it replaces a wider choice. City only sets a Pulse limit where one is needed, keeps Exact hidden on posts and returns a wider Discovery choice to the city. A hide made at the same moment stays. A pause or a mode set at the same moment stops an older save from sharing again. Rows cannot hold the wider words before the unnumbered proposal for them is installed. No ranking, memory or trip access rule changed. No row moves."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -7698,7 +7700,7 @@
         "artifacts/api-server/src/test/db/eventMenuSchemaReload.http.db.test.ts": "8ab10cace569e8af7ef070e869741fc017d2e3bf",
         "artifacts/api-server/src/test/db/groupCallPresence.db.test.ts": "d6f61f37c872466ade58c3f4c5c52d075cbf65a0",
         "artifacts/api-server/src/test/db/layoverReturnReminders.db.test.ts": "8b307e993416bdd0a72bafdf6638d83d8cc835bc",
-        "artifacts/api-server/src/test/db/locationPreferencesRow.db.test.ts": "154be84434f4fd99d968097bce2d002ecb6262dc",
+        "artifacts/api-server/src/test/db/locationPreferencesRow.db.test.ts": "fc3766a1636f60d39b36c8a543d07514763379ab",
         "artifacts/api-server/src/test/db/mapWallRealReads.http.db.test.ts": "d61b3658bf34e31433d3f59bb2efeccbf4da687b",
         "artifacts/api-server/src/test/db/paidChangeWorldSetup.db.test.ts": "9fceeb0cc4edfac179ecefac97027df389be1a7e",
         "artifacts/api-server/src/test/db/paidDayNative.db.test.ts": "885612099e25d3d8b901ee595761d04695feed57",
@@ -8382,7 +8384,8 @@
       "review20270101SharedBalances": "Reviewed paymentLedgerFixture.ts and paymentLedger.db.test.ts. Cleanup now removes a shared account balance when its last entry leaves. The regression checks that a second scope keeps its entries and that the accounts survive both cleanups. Only test data changes. The Trips findings stand.",
       "review20270101ExportAmounts": "Reviewed personalDataExport.db.test.ts. The shared transfer identifier now contains the digits of a private cash amount. The export test checks both numeric and text amounts separately from identifiers. The Trips findings stand.",
       "review20270102HeldMigrations": "4466 and 4505 are held outside the chain. proposalFixtures.ts reads the held files and their rollbacks. safeReturnCancelDeadline.db.test.ts installs 4505 itself, with the same cases. rollbackOrderGuards.db.test.ts asks the held script of 4505 for the same receipt and lock in its own case, and installs 4466 before its race. The trip scripts and their cases are unchanged. No row moves.",
-      "review20270102SlowerComputer": "overtakenDecisions.db.test.ts waits 40 instead of 5 milliseconds between a question about a position and the switch-off after it. telegraphDecisions.db.test.ts writes its messages after both people joined the chat. No expectation changed, and neither file tests a command of Trips. No row moves."
+      "review20270102SlowerComputer": "overtakenDecisions.db.test.ts waits 40 instead of 5 milliseconds between a question about a position and the switch-off after it. telegraphDecisions.db.test.ts writes its messages after both people joined the chat. No expectation changed, and neither file tests a command of Trips. No row moves.",
+      "review20270102Privacy": "locationPreferencesRow.db.test.ts also asks the map and the posts what each choice shows, and that off and paused show nothing. It still installs the unnumbered proposal by itself. Crew shares and trip commands are unchanged. No row moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9887,7 +9890,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemAdminLevel.ts": "5e3e8636d0a2cca220cb420d8fcc0441c8659280",
         "artifacts/api-server/src/services/hiddenGems/gemApproximatePoint.ts": "3e615a78a154ed11f09f7732a004ad480b864ed8",
         "artifacts/api-server/src/services/hiddenGems/radiusBox.ts": "044ce6ab65518fdcecf1a88f8bd0d60432257db4",
-        "travel-buddy-standalone/app/settings/index.tsx": "053ced508f7f5ed5f28d8a78327751a7b9c74d36",
+        "travel-buddy-standalone/app/settings/index.tsx": "c93d715ecf63d083d67f5795ad4a9de754b62725",
         "artifacts/api-server/src/lib/http.ts": "619e3ee1ab1ba5cc116b8acf09f8ac11f6ab1f8e",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
         "artifacts/api-server/src/routes/events.ts": "16df35d83558fe20a20287c31feb59a0eefe52cd",
@@ -10022,8 +10025,8 @@
         "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279",
         "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "3e32188d9a4acb7775bf4f788da9d5f7ce26b70f",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
-        "travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx": "2cf78c141681eedd48370286e3a2e91833680652",
-        "travel-buddy-standalone/app/settings/privacy-policy.tsx": "07d2dffc15032f911ee90aed43a7e78cafe28626",
+        "travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx": "1ac7f2e1e7f427d59b01237bac4f28fed42a0d17",
+        "travel-buddy-standalone/app/settings/privacy-policy.tsx": "c1dbe741dce0e7e02021b5eb1da7778e67ea0154",
         "travel-buddy-standalone/src/components/StampOverlayBadge.tsx": "d0c94c3cbb0d13b4005a26150798108224981b0c",
         "artifacts/api-server/src/routes/adminSafetyCandidates.ts": "0b06bcc75dc62fec52c7ed1b65d7b76cec3d91f8",
         "artifacts/api-server/src/lib/stateMachines/registry.ts": "b1ace53357b2928fd480dff0508172f32584892c",
@@ -10183,7 +10186,8 @@
       "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes; the verified badge is read as before, on the same line. No row moves.",
       "review20270101BackupHours": "Only the hours of backup rows and the order of food places changed in Discovery. The gate for adult venues goes by the type of the place. No row moves.",
       "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES.",
-      "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. This changes when the pair can open. It does not change trust scoring, thresholds or eligibility."
+      "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. This changes when the pair can open. It does not change trust scoring, thresholds or eligibility.",
+      "review20270102Privacy": "The Settings entry, the privacy page and both suites were read against TV-7c. Signed-out readers can read the identity information and use account help where a public link is set. Personal controls are only for signed-in readers. The order of deletion and the 90-day clean-up are described as before. TV-7c stays W."
     },
     {
       "census": "census-wall.md",

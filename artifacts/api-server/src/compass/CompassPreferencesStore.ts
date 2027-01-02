@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  AVOIDABLE, BUDGET_STYLES, WIDER_THAN_CITY, choiceSlug, locationPrivacyInUse, pageStyles, parseCompassChoices, travelStylesInUse,
+  AVOIDABLE, BUDGET_STYLES, widerThanCity, choiceSlug, locationPrivacyInUse, pageStyles, parseCompassChoices, travelStylesInUse,
   type CompassPreferencesPatch, type LocationPrivacyMode,
 } from "../lib/compassChoices.js";
 import { _clearMapTravelersCache } from "../lib/mapTravelers.js";
@@ -130,21 +130,35 @@ function nextColumns(now: Row, patch: Omit<CompassPreferencesPatch, "boost_visib
 function locationColumns(mode: LocationPrivacyMode, now: Row | null): Row {
   if (mode === "private") return { sharing_paused: true };
   if (mode === "city_only") {
-    const opened = (["pulse_visibility", "discovery_visibility"] as const).filter((column) => WIDER_THAN_CITY.includes(now?.[column]));
-    return { sharing_paused: false, location_mode: "city_only", ...Object.fromEntries(opened.map((column) => [column, visibilityToStore(null)])) };
+    // Discovery follows the mode by default. Pulse instead follows each post, so it needs an explicit limit.
+    return { sharing_paused: false, location_mode: "city_only",
+      ...(widerThanCity("pulse", now?.pulse_visibility) ? { pulse_visibility: "city_only" } : {}),
+      ...(widerThanCity("discovery", now?.discovery_visibility) ? { discovery_visibility: visibilityToStore(null) } : {}) };
   }
   return { sharing_paused: false, location_mode: now?.location_mode === "live_during_activity" ? now.location_mode : "nearby" };
 }
 
 /** `location_preferences` is what the map and the crew read. It is written first; its stricter copy here wins until both are saved. */
 async function saveLocationMode(db: SupabaseClient, userId: string, mode: LocationPrivacyMode) {
-  const { data, error } = await db.from("location_preferences").select("location_mode, pulse_visibility, discovery_visibility").eq("user_id", userId).maybeSingle();
-  if (error) return { error };
   const made = await ensureLocationPreferences(db, userId); if (made.error) return { error: made.error };
-  const saved = await db.from("location_preferences").upsert(
-    { user_id: userId, ...locationColumns(mode, data as Row | null), updated_at: new Date().toISOString() } as never, { onConflict: "user_id" });
-  if (!saved.error && mode === "private") presenceFusion.revokeSubject(userId, "trip_crew");
-  return { error: saved.error };
+  let first: Row | undefined;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const { data, error } = await db.from("location_preferences").select("location_mode, sharing_paused, pulse_visibility, discovery_visibility").eq("user_id", userId).maybeSingle();
+    if (error || !data) return { error: error ?? { message: "Location settings unavailable" } };
+    // Recalculate feature limits on retry. A new pause or mode requires a fresh user decision.
+    first ??= data;
+    if (mode !== "private" && (first.location_mode !== data.location_mode || first.sharing_paused !== data.sharing_paused)) break;
+    const next = locationColumns(mode, data);
+    let write = db.from("location_preferences").update({ ...next, updated_at: new Date().toISOString() }).eq("user_id", userId);
+    if (mode !== "private") write = write.eq("location_mode", data.location_mode).eq("sharing_paused", data.sharing_paused);
+    if (mode === "city_only") write = write.eq("pulse_visibility", data.pulse_visibility).eq("discovery_visibility", data.discovery_visibility);
+    const saved = await write.select("user_id");
+    if (saved.error) return { error: saved.error };
+    if (!saved.data?.length) continue;
+    if (mode === "private") presenceFusion.revokeSubject(userId, "trip_crew");
+    return { error: null };
+  }
+  return { error: { message: "Location settings changed during save" } };
 }
 
 /** A style that is taken off here also leaves the profile, or it would go on counting. One that is added stays private to Compass. */

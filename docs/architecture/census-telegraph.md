@@ -16381,3 +16381,11 @@ Headline unchanged: 451 = 300 C / 149 W / 0 N / 2 X.
 - Lines 10399 to 10512 (§45b). The doors, the decision and the table of what each restriction stops did not change. The suite has an eighth part, which drives the moderation page against every door: a first message is refused until the restriction is lifted, and a reply never (`artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:1156#a first message is refused until it is lifted, a reply never`). A chat with a stranger cannot be opened or asked for meanwhile (`artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:1173#a chat with a stranger cannot be opened, nor asked for`).
 
 `messagingAcceptRaces.test.ts` used 1 January 2027 as a time that is still to come. It now takes one hour from now (`artifacts/api-server/src/test/messagingAcceptRaces.test.ts:474#const later = new Date(Date.now() + 3_600_000).toISOString();`). What it asserts is the same.
+
+## Discovery visibility controls, 2 January 2027
+
+Section 59 described two ways to become invisible on the settings page. A third is now available.
+Choosing **No location** in Discovery hides the traveler on the map and withholds availability from
+everyone, including the crew. The existing exception for days marked on a trip planner still applies.
+The screen warns while a hide is pending and checks the stored choice after a lost reply.
+This review changes neither T29 nor T421. It covers the controls and their underlying rules only.

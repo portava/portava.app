@@ -650,6 +650,10 @@ export default function SignIn() {
             </>
           )}
           <Text style={s.legal}>By continuing you agree to travel kindly and respect fellow travelers.</Text>
+          <Pressable accessibilityRole="link" accessibilityLabel="Privacy information"
+            onPress={() => router.push('/settings/privacy-policy')} style={s.privacyLink}>
+            <Text style={s.forgotLink}>Privacy information</Text>
+          </Pressable>
         </Animated.View>
       </KeyboardSafeView>
     </View>
@@ -740,5 +744,6 @@ const s = StyleSheet.create({
   passportHead: { color: brand.onInk, fontSize: 14, lineHeight: 19, letterSpacing: -0.2 },
   createPassportText: { ...voice.card, fontSize: 20, lineHeight: 24, color: brand.paper },
   features: { color: brand.secondary, fontSize: 15, lineHeight: 22, letterSpacing: -0.2, marginTop: 24, textAlign: 'center' },
+  privacyLink: { minHeight: 48, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   legal: { color: brand.secondary, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 18, paddingHorizontal: 12 },
 });

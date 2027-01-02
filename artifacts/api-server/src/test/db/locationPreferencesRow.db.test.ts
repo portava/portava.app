@@ -188,10 +188,22 @@ it("saving one location setting changes no other, and what is stored is a choice
         assert.equal((await settings(first))[key], word);
       }
     }
-    // Then "City only" on the Compass page takes back what was opened wider, "Exact hidden" included.
+    // What the map and a post make of each choice, also while the place is off or paused.
+    for (const [discoveryVisibility, seen] of [["city_only", "city"], ["neighborhood", "area"], ["no_location", "hidden"], [null, "area"]]) {
+      assert.equal((await save(host, { locationMode: "nearby", discoveryVisibility, pulseVisibility: "exact_hidden" })).status, 200);
+      assert.equal(await onMap(), seen);
+      assert.equal(effectivePulseVisibility(await loadPreferences(db, host)), "exact_hidden");
+    }
+    for (const limit of [{ locationMode: "off" }, { locationMode: "nearby", sharingPaused: true }]) {
+      assert.equal((await save(host, { ...limit, pulseVisibility: "venue_tagged", discoveryVisibility: "neighborhood" })).status, 200);
+      assert.deepEqual([await onMap(), effectivePulseVisibility(await loadPreferences(db, host))], ["hidden", "no_location"]);
+    }
+    assert.equal((await save(host, { pulseVisibility: null, discoveryVisibility: null })).status, 200);
+    // Then "City only" on the Compass page takes back what was opened wider. "Exact hidden" is an area on the map, and less than the city on Pulse.
     assert.equal((await save(compass, { pulseVisibility: "exact_hidden", discoveryVisibility: "exact_hidden" })).status, 200);
     await choose(compass, "city_only");
-    assert.deepEqual(await settings(compass), shown);
+    assert.deepEqual(await settings(compass), { ...shown, pulseVisibility: "exact_hidden" });
+    assert.equal((await save(compass, { pulseVisibility: null })).status, 200);
     const later = person("later_row");
     exec(`INSERT INTO location_preferences(user_id) VALUES('${later}')`);
     assert.deepEqual(await settings(later), shown);
