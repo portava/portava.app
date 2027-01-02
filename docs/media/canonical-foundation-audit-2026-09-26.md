@@ -172,7 +172,10 @@ upload. §40 covers the client upload service.
   The [expired-link run](../qualification/dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
   verified a fresh session and 20 new tasks while locked. Each of three
   private posts published after the app returned to the foreground.
-  Delivery under continuous lock remains unverified.
+  The [subsequent retry](../qualification/dec30-six-local.md#locked-iphone-retry-through-publication-2-january)
+  verified all 20 replacements, assembly and one private publication
+  under continuous lock on the iPhone 13 Pro. Low Power Mode was on
+  and protected data was unavailable at each transfer boundary.
   The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 

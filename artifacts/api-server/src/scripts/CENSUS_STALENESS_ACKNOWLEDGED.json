@@ -3689,6 +3689,8 @@
       "review20261222Integration": "Watch passes the existing video control to the menu dismissal handler to restore accessibility focus. Loading, playback and hold restoration still use their existing paths. The mounted Watch menu test uses a mocked native focus bridge. No device playback result is inferred.",
       "review20261222ErasureAndAlerts": "The removal helper now checks the exact missing-object response and visibility of the named bucket. Unknown responses retain the file for review. The set of media owners and paths is unchanged.",
       "files": [
+        "travel-buddy-standalone/src/services/media/iosUploadTask.ts",
+        "travel-buddy-standalone/src/services/media/__tests__/iosUploadTask.test.ts",
         ".github/scripts/prepare-media-encoding-tools.mjs",
         "artifacts/api-server/scripts/required-ci-test-registration.mjs",
         "artifacts/api-server/scripts/run-media-encoding-tests.mjs",
@@ -4681,7 +4683,7 @@
         "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
         "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "b4ff5ad321c08e27ce9c19e2d6c6e860e59d0c72",
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "aef0c767e32be46480fe8d48be11ac076ec053d1",
-        "travel-buddy-standalone/src/services/media/resumableUpload.ts": "f7dfef404263b1fa8441c2f66b7bc4366d2280f4",
+        "travel-buddy-standalone/src/services/media/resumableUpload.ts": "2104ec26d4b11759e324c7b450f54d725ef44444",
         "travel-buddy-standalone/src/services/messaging.ts": "fe1397efa7bea09a672c481e04238a223095b01e",
         "travel-buddy-standalone/src/components/media/GridTile.tsx": "27c623eaa7c65645591d1fda1b273a698a2ce51c",
         "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "6c5e9a5fdf2dd4f5b130a2d44f47292bbf4d1f60",
@@ -4770,7 +4772,7 @@
         "travel-buddy-standalone/src/features/media/__tests__/mediaProjection.test.ts": "916dcda2d917ceac5f1aa6c1fc10e0cbd364d2ec",
         "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "0feaf1d7bd775069810eb341380611767f3efcac",
         "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "ea7f3eaa8e55ba770d6ca29fc907ce0de749d8da",
-        "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "8a8b351343e95898a1d48053c595dfa692b85c1b",
+        "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "d5ecfd5ea3c87a406be8cb35fcad3b3ba36770cc",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadReconnect.test.ts": "580b6d45ed9b87a5659f02dc8c7a99aed4b24325",
         "artifacts/api-server/scripts/required-ci-test-registration.mjs": "698a12aa6b6f241c895dcce33dea34dd2e98b53d",
         "artifacts/api-server/src/index.ts": "8e471b578b7d4abbfef519cf0d7fb701fa58776a",
@@ -5068,11 +5070,13 @@
         "travel-buddy-standalone/src/services/media/mediaPrivacy.ts": "129892dd0965c463a5799d988000918cf64e90d3",
         "travel-buddy-standalone/src/services/memoryFromPost.ts": "06c992721b0f52bddc669f673052d9dfe0472656",
         "travel-buddy-standalone/src/services/profile.ts": "5cd1db80e5a64b2f2634c4fa386bd72603414e7f",
-        "travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts": "14e34079e04e36611d66e9fcebceaf9ec715a99b",
+        "travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts": "76b1f09227243b75501abe695cf5be68b73ddbe5",
         "travel-buddy-standalone/src/services/nativeComposerAssets.ts": "79685aecab5f3d01b6e4620f4bff83f3064dd793",
         "travel-buddy-standalone/src/services/nativeComposerAssets.test.ts": "669b727c009914cd11b856d89a865661512ffda3",
-        "travel-buddy-standalone/src/services/media/backgroundTransfer.ts": "9e2051e34aadf883c52088bf430a3826e0f5b87f",
-        "travel-buddy-standalone/src/services/media/postcardUploadQueue.ts": "e976647c17500b7223453b58d096a376fd564eb4"
+        "travel-buddy-standalone/src/services/media/backgroundTransfer.ts": "1dc8f3e841bd811b71ef192d00dde741e063d7a6",
+        "travel-buddy-standalone/src/services/media/postcardUploadQueue.ts": "e976647c17500b7223453b58d096a376fd564eb4",
+        "travel-buddy-standalone/src/services/media/iosUploadTask.ts": "701deba43c5109a6ef38e68671a7fb503f86dd7f",
+        "travel-buddy-standalone/src/services/media/__tests__/iosUploadTask.test.ts": "e55de64de0b208a93d5ee9f475e7e3ab6569e8aa"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -5322,7 +5326,9 @@
       "review20270101ReviewRepairs": "Small repairs after a second reading. A call for help no longer moves last_seen_at, so the place that was shared before it ends a day after it was shared; when the ended place cannot be taken away first, or the end of the trip cannot be read, the call is stored without any place (routes/circle.ts, lib/circlePresenceExpiry.ts is a comment). The chat header shapes a circle row with shapePresence, as the circle's own list does: no venue for 'Status only', and no ended place (routes/telegraphSharedContext.ts). Where the block list cannot be read, a withheld location reads 'Location shared' and not '\u2026, ended' (services/telegraph/locationAcrossBlocks.ts, TypedMessageRenderer.tsx, SemanticLayersStrip.tsx). A retried postcard reservation whose slot the clean-up is taking away answers 'try again' in place of a final refusal; a removed file is still refused (routes/postcards.ts). A Buddy offer says how it is paid now, whole in the app or in cash, without a deposit (routes/rentABuddyMarketplace.ts, offers.tsx). Two backdrops of MemoryActionBar.tsx answer VoiceOver's double tap. The line links moved with it. NO ROW MOVES.",
       "review20270101FrozenClock": "2027-01-01: the request card of the inbox and the location message are left out of the compiler's memory ('use no memo'), so the age of a request and the end of a share keep moving in shipped builds; compiledApp.test.ts was red without it. The composer test expects the id of a repeated upload. NO ROW MOVES.",
       "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed: it leaves the personal design out when the passport is not open to all. The rows on postcards and their media cite other functions of the file, unchanged and on the same lines. No row moves.",
-      "review20270101ClockIntegration": "Include the 1,235-file Telegraph inventory and the clock and upload checks from 98a55ba88f. The request age and shared location end use live time. The upload test also checks the operation identifier."
+      "review20270101ClockIntegration": "Include the 1,235-file Telegraph inventory and the clock and upload checks from 98a55ba88f. The request age and shared location end use live time. The upload test also checks the operation identifier.",
+      "review20270102IosRenewal": "fd579b0415 carries the signed PUT refusal into both single and batch retries. Only iOS while already backgrounded uses the default URL session for refreshed links. The upload waits for a timed-out attempt to settle before retrying in the background, and cancellation or owner change prevents another write. MD281 and MD284 keep their grades. The device matrix is still open.",
+      "review20270102IosRenewalJoined": "Joined with the version in which background uploads ship off. That switch is unchanged, so no upload of a normal build reaches the renewed iOS session. Both groups of device tests are kept. The addresses in the census were set again for the joined files. No row moves."
     },
     {
       "census": "census-sensing.md",

@@ -151,3 +151,23 @@ it('without an answer from the service the upload goes on', async () => {
   assert.equal((await storedCancel(true, null)).cancelled, false);
   assert.equal((await storedCancel(true, { wasCancelledAsync: async () => { throw new Error('no context'); } })).cancelled, false);
 });
+
+it('iOS selects the default session only for renewed parts while in the background', async () => {
+  const { loadExpoFs } = await import('../backgroundTransfer.ts');
+  const { AppState } = await import('react-native');
+  const state = AppState as { currentState: string };
+  const previous = state.currentState;
+  try {
+    const fs = await loadExpoFs();
+    assert.ok(fs);
+    for (const [activity, renewed] of [['active', true], ['background', false], ['background', true]] as const) {
+      state.currentState = activity;
+      await fs.createUploadTask(signedUrl, 'file:///part', {
+        sessionType: fs.sessionBackground, httpMethod: 'PUT', headers: {}, uploadType: fs.uploadBinary, renewed,
+      }).uploadAsync();
+    }
+    assert.deepEqual(phone.tasks.map(t => t.sessionType), [0, 0, 1]);
+  } finally {
+    state.currentState = previous;
+  }
+});
