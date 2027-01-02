@@ -1393,6 +1393,17 @@ original post and media identifiers. The evidence verifier rejected
 54 altered traces, including a lost passcode requirement at publication,
 a missing transfer callback and an incomplete saved post.
 
+After unlock, Passport showed a single card marked **Private**. Both
+reads at 07:10:03 UTC returned the original post and media slot. The
+local Passport fixture uses a placeholder thumbnail. The video checks
+above used the assembled file. Four additional checks rejected a missing
+Passport response, a duplicate post, a different post and a different
+media identifier.
+
+Rumazi Test confirmed removal of the generated 54-second clip. The
+private services stopped. Xcode installed clean test build 62 in place.
+Regular Rumazi retained its version, build and installation path.
+
 All eight census and citation checks and 103 guard tests passed. All
 13 census documents were fresh. The integrity check read 3,518 verdicts.
 
