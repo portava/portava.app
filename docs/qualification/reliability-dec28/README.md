@@ -2,6 +2,8 @@
 
 On December 29 the owner approved the [144-file list](../migration-crosswalk-dec18/dec29-with-4485.csv) after [local qualification of 4485](../migration-crosswalk-dec18/dec29-with-4485.md). This supersedes the [143-file approval](../migration-crosswalk-dec18/dec29-through-4492.md). Approval covers the ordered files only. Production and beta remain on hold. The offline checks do not read a hosted target.
 
+The [January 2 inventory](../migration-crosswalk-dec18/jan02-retention-unqualified.json) records 4508 and 4509 as `outside_qualification`. The preflight checks their forward and rollback bytes separately and still holds both directories to the 144-file rehearsal without them. A run without errors says that the files are the recorded ones. It approves nothing.
+
 ## Rollback 4440 after the December 28 merge
 
 The joined revision `df59dbd570` includes the [trip leave reversal](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) that refuses while the 4471 proposal change remains installed. Undo 4471 and 4441 before 4440. The rollback manifest now pins that reviewed script. The 129 forward files are unchanged.

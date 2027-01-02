@@ -429,5 +429,7 @@
       "table story_publication_receipts"
     ],
     "why": "The entry says since: 4410. collectNamedFiles first asks for one row, and a missing table (42P01 or PGRST205) skips this source, because without the table there are no cancelled shares. An unverified 4410 receipt or other read error is reported as a failed step (accountDeletionLayover.test.ts)."
-  }
+  },
+  {"file": "src/lib/notificationAllowance.ts", "verdict": "gated", "names": ["function notification_allowance_reserve", "function notification_allowance_settle", "function notification_allowance_prune", "column push_retry_queue.claim_nonce"], "why": "Migration 4508, and the claim of 4387 for the row of a waiting push, which the service client checks as it does for the retry worker. Asked only while notification_shared_allowance_enabled is on, which the migration adds switched off; prune runs hourly and a database without the function (PGRST202, 42883, SCHEMA_MISSING) has nothing to delete. If the switch cannot be read and the function is absent, the push goes out as before (db/notificationAllowance.db.test.ts)."},
+  {"file": "src/routes/adminRankingMetrics.ts", "verdict": "fail-soft", "names": ["function retention_task_report", "function notification_allowance_trial_report"], "why": "Migrations 4509 and 4508. Two reads for administrators. Without the function the answer is 404 feature_disabled; no other part of the dashboard asks for them (retentionTaskReport.test.ts)."}
 ]

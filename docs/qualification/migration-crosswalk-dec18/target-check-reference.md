@@ -1,4 +1,8 @@
-# Target checks through 4475
+# Target checks through 4509
+
+On January 2, 2027 the [catalog comparison](verify-target-catalog.sql) was made again, because 4508 puts three triggers on `feature_flags`. Local PostgreSQL 16.15 and 17.11 databases printed the same file, and it matched 3,278 facts of 560 objects on both (3,279 with the extension vector). No hosted database was read. The [receipt check](verify-target.sql) still covers the 144 approved files and stops on the receipts of the two [unqualified files](jan02-retention-unqualified.json).
+
+## Earlier checks through 4475
 
 The December 28 replay through 4475 matched 2,868 facts across 475 objects on PostgreSQL 16.15 and 17.11. The synthetic merged fixture returned zero stops and two reviews. The second review records one ranking debug sample that still names a viewer. Check both conditions against each target. The file list approval leaves deployment on hold.
 

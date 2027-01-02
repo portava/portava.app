@@ -638,6 +638,8 @@ Four things test the check itself. It must not report a new STOP after a correct
 
 4383 recorded as `backfill` counts as left out, not as applied. Where 4383 has really run beside PR 827's files, the check stops and points to proposal A. It does not know proposal B. If that is adopted, its result prints as a privilege mismatch until the new file is added to the privilege rule in `make-verifier.mjs` and the check is generated again.
 
+**Two files of January 2 are in no list:** 4508 and 4509, the shared push allowance and the retention report. The [separate inventory](jan02-retention-unqualified.json) pins their SQL and rollback scripts. No approved list and no crosswalk rehearsal covers them. On January 2 the owner approved them for the CI database alone, where they are installed. `retention-upgrade-implementation.md` in the folder above says how. The receipt check stops on either receipt, and a run that includes them needs its own reviewed order, rollback evidence and approval.
+
 ### The objects that some roadmap rows need
 
 `verify-target.sql` reads the receipts of every file, but it compares bodies and permissions only for some objects, mainly those that 4407 and later files change. Rows 98, 99, 129, 147, 166, 169, 195 and 200 also need the functions and tables of 4335 to 4382, and row 393 those of 4467 to 4472 with the four older booking rules that 4468 relies on. [verify-target-catalog.sql](verify-target-catalog.sql) compares those, and every function, table and view that they use, directly or through another function. Run it second, on a target that has every migration:
@@ -652,7 +654,7 @@ It also stops when a rule that a migration retires is still there: 4468 takes th
 
 It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 
-[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4472. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
+[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4509. A target that holds only the approved files therefore stops on the three triggers of 4508 on `feature_flags`. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
 
 ## Rollback
 
@@ -667,10 +669,13 @@ The 4485 reversal and the seven additions in the [143-file rehearsal](dec29-thro
 On the disposable combined database,
 the reverse order starts with 4492, 4491, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475,
 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Back out 4492 before 4467.
+Where they are installed, the reverse order starts with 4509 and 4508, which are in no approved list.
 The following checks apply in addition to those in the older list.
 
 | File | What stops reversal or survives it |
 | --- | --- |
+| 4509 | Nothing but a missing function. It only reads. |
+| 4508 | 4509 still installed, the switch on, a trial that has started, a recorded objection, or entries about the switch in the flag audit log. Policies, drafts and the record of spent allowance go with it. |
 | 4492 | Unknown or mixed booking change functions, settings or grants. Accepted prices and payment records stay in place. |
 | 4491 | Unexpected charge or departure guards. The previous guards can refuse tax on confirmed bookings. |
 | 4485 | Refuses a missing or changed function body. Existing decisions, pages and actions stay in place. Earlier servers can again write only part of an approval. |

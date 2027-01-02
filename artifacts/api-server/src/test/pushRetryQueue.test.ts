@@ -263,7 +263,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       // feature_flags: isFlagEnabled reads push_notifications_enabled here.
       if (tableName === "feature_flags") {
         if (opts.pushSwitchUnreadable) return { data: null, error: { message: "flags unreadable" } as never };
-        return { data: { enabled: pushEnabled }, error: null };
+        return { data: { enabled: eqFilters.flag === "notification_shared_allowance_enabled" ? false : pushEnabled }, error: null }; // the shared allowance (4508) is off here; its own suites are notificationAllowancePolicy and db/notificationAllowance
       }
       if (opts.tableErrors?.[tableName]) return { data: null, error: opts.tableErrors[tableName] as never };
       if (opts.tables?.[tableName]) return { data: opts.tables[tableName]!({ eq: eqFilters, gt: gtFilters }) as never, error: null };
@@ -6062,7 +6062,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
         const real = from(table) as Record<string, (...a: unknown[]) => unknown>;
         return answer((flag: string) => flag.startsWith("COMPASS_")
           ? (reads.push(flag), o.flagsError ? { data: null, error: { message: "flags unreadable" } } : { data: { enabled: o.categoryBlocked === true }, error: null })
-          : (real.select!() as Record<string, (...a: unknown[]) => unknown>).eq!("flag", flag) && { data: { enabled: true }, error: null });
+          : (real.select!() as Record<string, (...a: unknown[]) => unknown>).eq!("flag", flag) && { data: { enabled: flag !== "notification_shared_allowance_enabled" }, error: null });
       }
       return from(table);
     };

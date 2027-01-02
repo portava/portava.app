@@ -76,7 +76,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { ACTIVITY_SCORE_VERSION } from "../services/ranking/CreatorActivityScoreService.js";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { publishRetentionReport, publishTrialReport, type RawRetentionReport, type RawTrialReport } from "../lib/retentionTaskReport.js";
 
 const router = Router();
 
@@ -736,6 +736,44 @@ router.get("/admin/ranking/metrics", asyncHandler(async (req, res) => {
     spam_risk,
     job_health,
   });
+}));
+
+// ── D7 / D28 returns with a completed task, and the allowance trial (retention upgrade R2, R3; 4508, 4509) ──
+// Counts only, no person. Neither read writes anything. The metrics above keep their names and meaning.
+const moment = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v)) ? v : null);
+const KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function sendReadFailure(res: Parameters<typeof sendError>[0], error: { code?: string; message?: string }): void {
+  if (["PGRST202", "42883", "SCHEMA_MISSING"].includes(error.code ?? "")) sendError(res, "feature_disabled", "This report is not installed on this database.");
+  else if (error.code === "22023") sendError(res, "invalid_payload", error.message);
+  else if (["22007", "22008", "22009"].includes(error.code ?? "")) sendError(res, "invalid_payload", "anchor and as_of must be real dates.");
+  else sendError(res, "degraded_unavailable", "The report could not be read. Please try again.");
+}
+
+/** GET /api/admin/ranking/retention?cohort=trial:<key> | ?cohort=snapshot&anchor=<ISO time> [&as_of=<ISO time>] */
+router.get("/admin/ranking/retention", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { cohort, anchor, as_of } = req.query;
+  const trial = typeof cohort === "string" && cohort.startsWith("trial:") && KEY.test(cohort.slice(6));
+  if (!(trial && anchor === undefined) && !(cohort === "snapshot" && moment(anchor))) { sendError(res, "invalid_payload", "cohort is trial:<key>, or snapshot with anchor=<ISO time>"); return; }
+  if (as_of !== undefined && !moment(as_of)) { sendError(res, "invalid_payload", "as_of is an ISO time"); return; }
+  const { data, error } = await admin.sc.rpc("retention_task_report", { p_cohort: cohort, p_anchor: trial ? null : moment(anchor), p_as_of: moment(as_of) });
+  if (error) { sendReadFailure(res, error); return; }
+  res.set("Cache-Control", "private, no-store");
+  res.json(publishRetentionReport(data as RawRetentionReport));
+}));
+
+/** GET /api/admin/ranking/allowance-trial?trial=<key>: assignment, exposures and alarms of the trial. No result. */
+router.get("/admin/ranking/allowance-trial", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const key = req.query.trial;
+  if (typeof key !== "string" || !KEY.test(key)) { sendError(res, "invalid_payload", "trial is the key of a trial"); return; }
+  const { data, error } = await admin.sc.rpc("notification_allowance_trial_report", { p_trial_key: key });
+  if (error) { sendReadFailure(res, error); return; }
+  if (!data) { sendError(res, "not_found", "No such trial."); return; }
+  res.set("Cache-Control", "private, no-store");
+  res.json(publishTrialReport(data as RawTrialReport));
 }));
 
 export default router;

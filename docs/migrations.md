@@ -8008,3 +8008,42 @@ Both numbers are provisional. The December 28 release list is unchanged. Product
   prior bookings and open requests alone. Reapplying the same definitions is safe. A partial update stops.
   Close price changes before using `db/rollback/2026-12-29-4492-rab-booking-change-amounts-rollback.sql`.
   It restores both original functions, retains 4467's receipt and leaves accepted changes in place.
+
+## Pending: 4508 one shared allowance for discretionary pushes (January 2)
+
+`4508_notification_shared_allowance.sql` has been on portava-ci since January 2 and is on no other database
+([how](qualification/retention-upgrade-implementation.md#on-the-ci-database)). It adds six tables: versions of the allowance, its trial, the arm
+of each participant, people who do not want to take part, one unit for each discretionary push, and every state its switch has
+had. No client may read or write them. The server may read them and writes only through `notification_allowance_reserve`,
+`_settle` and `_prune`. The steps of the trial belong to an operator. Three triggers on `feature_flags` note changes of this one
+switch; no other flag is touched. **Needs** 4362, whose recipient lock the decision shares.
+
+**Rows.** One switch, `notification_shared_allowance_enabled`, off. No policy and no trial, so nothing changes.
+
+**Order.** In any order with the server. An older server does not know the switch. The new server without the file sends as
+before: with the switch off or absent it makes no call. Turn the switch on only after the file is applied. Its `metadata` has to
+name a mode: `{"mode":"observe","policy_version":"…"}` records and holds nothing back, `{"mode":"all","policy_version":"…"}`
+applies the allowance to everybody, `{"mode":"trial","trial_key":"…"}` runs the
+[trial](retention/allowance-trial-protocol.md). On without a valid one, discretionary pushes are held back and everything else
+goes out. No number is given anywhere; the owner chooses it.
+
+**Rollback.** Switch it off, take back 4509, then run
+`db/rollback/2027-01-02-4508-notification-shared-allowance-rollback.sql`. It refuses while the switch is on and while 4509 is
+installed. It also refuses when something would be lost that cannot be made again: a trial that has started, an objection, or
+entries about this switch in `feature_flag_audit_log`. Switching off is enough to go back to the behaviour before.
+
+**Proofs.** `src/test/db/notificationAllowance.db.test.ts`: several sessions at once, the real router, direct sender and retry
+worker, the trial, and this rollback. `src/test/notificationAllowancePolicy.test.ts`: every kind of push is classified.
+
+## Pending: 4509 returns on day 7 and day 28 with a completed task (January 2)
+
+`4509_retention_task_report.sql` has been on portava-ci since January 2 and is on no other database. It adds one function, `retention_task_report`, that only the server may
+call and that only reads. **Needs** 4508, 4297, 4072 and 3420.
+
+**Rows.** None.
+
+**Order.** After 4508, in any order with the server. Without it the administrator's read answers 404.
+
+**Rollback.** `db/rollback/2027-01-02-4509-retention-task-report-rollback.sql`, before that of 4508. Nothing is lost.
+
+**Proofs.** `src/test/db/retentionTaskReport.db.test.ts`.

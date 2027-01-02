@@ -13,7 +13,7 @@
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
-const THROUGH = '4492';
+const THROUGH = '4509';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
@@ -405,6 +405,9 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
 -- through ${THROUGH}. The comparison matched on PostgreSQL 16 and 17. This includes the
 -- 4469 interaction pause and the 4470 approval, seating, waitlist and departure functions.
+-- It also includes the three triggers of 4508 on public.feature_flags. 4508 and 4509 are in no
+-- approved file list (jan02-retention-unqualified.json). A target that holds the approved files
+-- only stops on these three missing triggers, and that is the right answer for it.
 --
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a

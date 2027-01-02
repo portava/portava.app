@@ -240,7 +240,7 @@ export interface PushResult {
    * Set when Expo answered the whole request with a non-2xx status: it accepted
    * none of the messages. A caller must not record such a send as delivered.
    */
-  refusedStatus?: number;
+  refusedStatus?: number; /** Of a split send: the addresses of the requests the provider refused for good (4xx). */ refusedTokens?: string[];
   /** Minimum wait after a transient refusal. Applies to this batch only. */
   retryAfterMs?: number;
   /** Compatibility fallback for an unreadable 2xx body. No ticket was observed. */
@@ -393,7 +393,7 @@ function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>
       merged.retryAfterMs = Math.max(merged.retryAfterMs ?? 0, result.retryAfterMs ?? 0) || undefined;
       continue;
     }
-    if (result.refusedStatus === undefined) merged.sent += result.sent;
+    if (result.refusedStatus === undefined) merged.sent += result.sent; else (merged.refusedTokens ??= []).push(...tokens);
     if (result.unconfirmed) merged.unconfirmed = true;
     if (result.ticketsMissing) merged.ticketsMissing = (merged.ticketsMissing ?? 0) + result.ticketsMissing;
   }

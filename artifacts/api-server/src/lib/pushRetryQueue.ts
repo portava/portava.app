@@ -27,7 +27,7 @@ import {
   WAITLIST_OFFER_BODY, RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
 } from "./pushRetrySafety.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js"; import { endedSessionAddressesOf } from "./pushSessionGate.js";
-import { noticeEventTime } from "./noticeEventTime.js";
+import { noticeEventTime } from "./noticeEventTime.js"; import { ALLOWANCE_REFUSALS, ALLOWANCE_UNAVAILABLE, allowanceOutcome, directPushKind, settleAllowance, storedHold, takeForRetry, type AllowanceHold, type AllowanceOutcome } from "./notificationAllowance.js";
 import { readDueReceipts, reportOwedReceiptAlarms } from "./pushReceipts.js";
 
 // ── Test seams ─────────────────────────────────────────────────────────────────
@@ -492,7 +492,7 @@ const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
   // Older workers recorded these terminal refusals on the claim itself.
   REFUSED_AUDIENCE, REFUSED_PRIVACY,
   NOTICE_GONE, "recipient may no longer receive this notice", LEFT_CONVERSATION, "recipient has archived the conversation", MUTED_CONVERSATION,
-  "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS, BUDDY_ALERT_NOT_OPEN,
+  "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS, BUDDY_ALERT_NOT_OPEN, ...ALLOWANCE_REFUSALS,
 ]);
 
 /** The notice behind a retry, or null when it is gone. Throws when it cannot be read, so nothing is sent blind. */
@@ -524,7 +524,7 @@ export function acceptedAddresses(asked: readonly string[], result: { retryToken
 
 interface RetryMarks {
   /** An early claim a worker has put back: no dispatch holds it any more, and it waits for an outcome or its turn. */
-  waited?: boolean;
+  waited?: boolean; /** 4508: the unit of the shared allowance this push holds. Taken once; the end of the row settles it. */ allowance?: AllowanceHold;
   /** The first dispatch asked the audience check. */
   audienceChecked?: boolean;
   /** Some earlier attempt may have been accepted (no reply, or 500/502/504). */
@@ -552,7 +552,7 @@ interface RetryMarks {
   /** Before the first provider attempt. The worker must reload the notice before sending. */
   early?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch", "early", "waited"] as const;
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch", "early", "waited", "allowance"] as const;
 /** The safety rows of the queue: the stored class, or (rows stored before it existed) the categories retryClassFor() calls safety. */
 const SAFETY_ROWS = "payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)";
 /** The end of a row whose useful time ran out. */
@@ -600,7 +600,7 @@ export interface EnqueueOpts {
   /** The notice's own event type, category and priority (the router passes them). They decide the class, the single-attempt rule and the preference check; the copies in `payload.data` are what the phone gets. */
   eventType?: string | null;
   category?: string | null;
-  priority?: string | null;
+  priority?: string | null; /** 4508: the unit of the shared allowance the first dispatch took. The retry sends under it and settles it. */ allowance?: AllowanceHold | null;
 }
 
 /** True when the provider's wait (decision D) is over the limit or ends after the push stops being useful: the push expires, nothing is queued. */
@@ -705,7 +705,7 @@ export class PushRetryQueue {
           ...(opts.outcomeUnknown ? { lostReplies: 1 } : {}),
           ...(eventAt ? { eventAt } : {}),
           ...(opts.accepted?.length ? { accepted: opts.accepted } : {}),
-          retryClass, ...(eventKind ? { eventKind } : {}), ...(noticeCategory ? { noticeCategory } : {}), ...(noticePriority ? { noticePriority } : {}),
+          retryClass, ...(eventKind ? { eventKind } : {}), ...(noticeCategory ? { noticeCategory } : {}), ...(noticePriority ? { noticePriority } : {}), ...(opts.allowance ? { allowance: opts.allowance } : {}),
         },
         attempt_count:       1,
         max_attempts:        MAX_ATTEMPTS,
@@ -1128,7 +1128,7 @@ export class PushRetryQueue {
     const lostBefore = typeof marks.lostReplies === "number" ? marks.lostReplies : 0;
     const accepted: string[] = Array.isArray(marks.accepted) ? marks.accepted : [];
     let mayBeAccepted = marks.outcomeUnknown === true;
-    let providerAsked = false;
+    let providerAsked = false, held: AllowanceHold | null = storedHold(marks.allowance), answered: AllowanceOutcome | null = null; // 4508: the unit this push holds, and what the provider said about it in this pass
     // A push held back by the provider can outlive its notice. Deleting a
     // notice clears this row's notification_id (ON DELETE SET NULL), so the
     // id the router put in the payload is read as well.
@@ -1165,7 +1165,7 @@ export class PushRetryQueue {
       const confirmed = await this.finalise(id, claim, outcome, deliveryAttemptId, attempts, reason,
         { ...(unknown ? { pushOutcome: "unknown" as const } : evidence), ...(lostAlert ? LOST_ALERT_RECORD : {}) }, outcome, owed,
         marks.firstDispatch === true && noticeId ? { notificationId: noticeId, userId } : null);
-      if (confirmed === false || confirmed === "unfinished" || !lost) return;
+      if (held && confirmed !== false && confirmed !== "unfinished") await settleAllowance(this.db, held, outcome === "sent" || accepted.length > 0 || answered === "accepted" ? "accepted" : outcome !== "failed" || unknown || answered === "uncertain" || (providerAsked && answered === null) ? "uncertain" : "not_delivered"); if (confirmed === false || confirmed === "unfinished" || !lost) return;
       // "unconfirmed": the final write had no usable reply and the row could not be read back
       // either. The row may be final with its attempt still pending; the alarm is raised now, and
       // if the row did end with the mark, a later pass raises it once more. Twice is the safe side.
@@ -1318,7 +1318,7 @@ export class PushRetryQueue {
         await putBack(0, 0, typeof item.last_error === "string" && item.last_error ? item.last_error : "the worker was stopping; nothing sent");
         return;
       }
-      // The reads above take time. A worker that stalled past the stale threshold has lost its
+      const unit = await takeForRetry(this.db, { id, claim, payload, userId, noticeId, kind: notice?.event_type ?? marks.eventKind ?? directPushKind(payload), category: notice?.category ?? marks.noticeCategory, held, now: nowMs() }); if (unit === "claim_lost") return; held = unit.held; if (!unit.answer.go) { if (unit.answer.reason === ALLOWANCE_UNAVAILABLE) throw new RetryCheckUnreadable("push retry: the shared allowance could not be read"); await end("failed", prevAttemptCount, unit.answer.reason); return; } if (payload) { if (held) payload.allowance = held; else delete payload.allowance; } // 4508: a retry of a push that holds its unit is not charged again. The reads above take time. A worker that stalled past the stale threshold has lost its
       // claim to another worker, which will send; this one must not. The write also renews the
       // claim, so stale recovery does not take the row while the provider is being asked, and it
       // counts this attempt (decision C): a worker that dies after it has used the attempt up.
@@ -1337,7 +1337,7 @@ export class PushRetryQueue {
       // Repair 2: the provider keeps the push only for what is left of its useful time now, not for what was left at the first dispatch.
       sendPayload.ttl = pushTtlSeconds(payload, since, nowMs(), backed, noticeKind);
       providerAsked = true;
-      const result = await doSend(sendable, sendPayload as unknown as PushPayload);
+      const result = await doSend(sendable, sendPayload as unknown as PushPayload); answered = allowanceOutcome(sendable, result);
 
       // Clear any address the provider says is gone (DeviceNotRegistered). InvalidCredentials is
       // NOT the address's fault (owner decision J: wrong project credentials are paged): the

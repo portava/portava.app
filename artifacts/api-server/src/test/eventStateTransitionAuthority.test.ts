@@ -429,6 +429,48 @@ async function call(method: string, path: string, body?: any) {
   return { status: res.status, body: json };
 }
 
+describe("DELETE /events/:id leaves the same record as POST /cancel", () => {
+  it("writes who called the event off, which still says so after it is archived", async () => {
+    for (const [method, path] of [["DELETE", `/events/${EVENT}`], ["POST", `/events/${EVENT}/cancel`]] as const) {
+      const rows = baseRows("open");
+      await install(rows);
+      const { status, body } = await call(method, path, method === "POST" ? {} : undefined);
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(rows.events[0]!.state, "cancelled");
+      const entries = rows.event_activity_log!.filter((r) => r.action === "cancelled").map((r) => [r.event_id, r.actor_id]);
+      assert.deepEqual(entries, [[EVENT, HOST]], method);
+    }
+  });
+
+  it("writes nothing when the event was cancelled already, or the state could not be written", async () => {
+    for (const [state, fail] of [["cancelled", new Set<string>()], ["open", new Set(["events"])]] as const) {
+      const rows = baseRows(state);
+      await install(rows, new Set(), undefined, fail);
+      await call("DELETE", `/events/${EVENT}`);
+      assert.deepEqual(rows.event_activity_log, [], state);
+    }
+  });
+});
+
+describe("archiving an event", () => {
+  it("records what it was, by either route: an event that was called off does not look like one that took place", async () => {
+    for (const state of ["cancelled", "completed"]) for (const [method, path, sent] of [["POST", `/events/${EVENT}/archive`, {}], ["PATCH", `/events/${EVENT}`, { state: "archived" }]] as const) {
+      const rows = baseRows(state);
+      await install(rows);
+      const { status, body } = await call(method, path, sent);
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(rows.events[0]!.state, "archived");
+      assert.deepEqual(rows.event_activity_log!.filter((r) => r.action === "archived").map((r) => [r.event_id, r.actor_id, r.metadata]), [[EVENT, HOST, { from_state: state }]], `${method} ${state}`);
+    }
+  });
+  it("records nothing when the state was not written, or another state was", async () => {
+    const refused = baseRows("completed"), started = baseRows("draft");
+    await install(refused, new Set(), undefined, new Set(["events"])); await call("PATCH", `/events/${EVENT}`, { state: "archived" });
+    await install(started); await call("PATCH", `/events/${EVENT}`, { state: "cancelled" });
+    for (const rows of [refused, started]) assert.deepEqual(rows.event_activity_log!.filter((r) => r.action === "archived"), []);
+  });
+});
+
 describe("PATCH /events/:id — the free transition is closed", () => {
   it("REFUSES {state:'started'} — the flag, not a PATCH, decides that", async () => {
     const rows = baseRows("open");

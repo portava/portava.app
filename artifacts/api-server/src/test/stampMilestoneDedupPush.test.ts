@@ -42,6 +42,8 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { invalidateFeatureFlagCache as invalidateFlagsCache } from "../lib/hotPathCache.js";
+import { _setTestFetch } from "../lib/push.js";
 import { awardStamp } from "../services/passport/StampAwardEngine.js";
 
 // ── Fixed IDs ──────────────────────────────────────────────────────────────────
@@ -452,5 +454,31 @@ describe("Stamp milestone dedup: no duplicate push notification", () => {
     assert.equal(db.stamp_milestones.length, 2, "both the 100-level and 1,000-level rows are present");
     const levels = db.stamp_milestones.map((r: any) => r.milestone_level).sort((a: number, b: number) => a - b);
     assert.deepEqual(levels, [100, 1000], "milestone table contains exactly the 100 and 1,000 levels");
+  });
+});
+
+describe("Stamp milestone push under the shared allowance (4508)", () => {
+  const TOKEN = "ExponentPushToken[milestone]";
+  /** Two awards, the allowance on, and one answer of the database to each question. Returns what was pushed and what waits. */
+  async function milestone(reserve: unknown) {
+    const db = makeDB({
+      feature_flags: ["stamp_system_v2_enabled", "push_notifications_enabled", "notification_shared_allowance_enabled"].map((flag) => ({ flag, enabled: true })),
+      profiles: [{ id: USER_ID, expo_push_token: TOKEN }], notification_devices: [{ user_id: USER_ID, push_token: TOKEN }], push_retry_queue: [],
+    });
+    const sc = makeFakeClient(db) as any, asked: string[] = [], pushed: string[] = [];
+    sc.rpc = async (name: string) => { if (name.startsWith("notification_allowance_")) asked.push(name.slice(23)); return name === "notification_allowance_reserve" ? reserve : { data: name.endsWith("settle") ? "missing" : null, error: null }; };
+    _setTestFetch((async (_url: unknown, init: { body: string }) => { const sent = JSON.parse(init.body) as Array<{ to: string }>; pushed.push(...sent.map((m) => m.to)); return new Response(JSON.stringify({ data: sent.map(() => ({ status: "ok", id: "ticket" })) })); }) as never);
+    invalidateFlagsCache();
+    try { for (const id of ["a", "b"]) { await awardStamp(sc, makeInput(id)); await new Promise((r) => setTimeout(r, 200)); } } finally { _setTestFetch(null); invalidateFlagsCache(); }
+    return { asked, pushed, waiting: db.push_retry_queue!.map((r) => r.payload?.allowance?.key ? [r.user_id, r.payload.eventKind, typeof r.payload.allowance.holder] : r) };
+  }
+
+  it("is sent once when it has a unit, and not at all when none is left", async () => {
+    assert.deepEqual(await milestone({ data: { outcome: "granted", hold: true }, error: null }), { asked: ["reserve", "settle"], pushed: [TOKEN], waiting: [] });
+    assert.deepEqual(await milestone({ data: { outcome: "refused", reason: "allowance_spent" }, error: null }), { asked: ["reserve"], pushed: [], waiting: [] });
+  });
+
+  it("waits in the retry queue when the decision could not be read: the next award does not try it again", async () => {
+    assert.deepEqual(await milestone({ data: null, error: { code: "57014", message: "timeout" } }), { asked: ["reserve"], pushed: [], waiting: [[USER_ID, "stamp_milestone", "string"]] });
   });
 });

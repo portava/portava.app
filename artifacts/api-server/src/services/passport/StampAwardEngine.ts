@@ -18,7 +18,7 @@ import { readTripPresenceEvidence } from "./tripCompletionPresence.js";
 import { countryCodeFromName, resolveCountry } from "../../lib/stamps/countryLookup.js";
 import { resolveCountryWithGeocoding } from "../../lib/stamps/countryGeocoder.js";
 import { criteriaGate } from "../../lib/stamps/criteria/index.js";
-import { pushWantedNow, PUSH_USEFUL_FOR_MS } from "../../lib/pushRetryQueue.js";
+import { PushRetryQueue, pushWantedNow, PUSH_USEFUL_FOR_MS } from "../../lib/pushRetryQueue.js"; import { allowanceOutcome, directDeliveryKey, giveBackUnanswered, settleAllowance, takeAllowance } from "../../lib/notificationAllowance.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { recordPassportEvent } from "../../lib/passportTelemetry.js";
 import { recordStampVerifiedTrustEvent } from "../trust/TrustEventService.js";
@@ -775,7 +775,7 @@ async function _awardStampCore(
           const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Rumazi. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
           // Notification review of 2026-12-19, repair 5: the person's own push switch and quiet hours, as every other push asks them. Unreadable preferences are not consent.
           if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break; if ((await (await import("../../lib/pushSessionGate.js")).endedSessionAddressesOf(sc, userId)).has(token)) break; // D38-1: not to a phone whose sign-in has ended
-          await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).catch(() => {});
+          const unit = await takeAllowance(sc, { recipient: userId, kind: "stamp_milestone", key: directDeliveryKey(userId, stampPush, "stamp_milestone", String(level)) }); if (!unit.go) { if (!unit.hold || !(await new PushRetryQueue(sc).enqueue({ notificationId: null, userId, tokens: [token], payload: stampPush, deliveryAttemptId: null, eventType: "stamp_milestone", lastError: unit.reason, allowance: unit.hold }))) await giveBackUnanswered(sc, unit.hold); break; } /* 4508: asked last, as every sender does; no answer is no refusal, so that push waits in the queue */ await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).then((r) => settleAllowance(sc, unit.hold, allowanceOutcome([token], r)), () => settleAllowance(sc, unit.hold, "uncertain"));
         }
 
         break; // only process the highest newly-crossed milestone per award

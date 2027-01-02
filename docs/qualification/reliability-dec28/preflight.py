@@ -24,6 +24,8 @@ QUALIFICATION_PIN = "4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109f
 QUALIFIED_ROLLBACK_PIN = "e48fa2acaa3ce5d49e1d389ecc6d7672c1bb78aef787904d6544534c30800023"
 QUALIFIED_RESTORE_PIN = "15de18d2f2324d60cff7eb11b55e6418db4f919ca2fef11a987e23195a2af225"
 ADDITIONS = ["4476", "4477", "4480", "4482", "4483", "4491", "4492"]
+# These two files have no approval and no recorded crosswalk rehearsal. The directory inventories below stay pinned without them.
+UNQUALIFIED_PIN = "ff32ccaad1d29380a74231a9f32a1688b84b70c01d4101ab83f14b948ef2f050"
 INVENTORY = {
     MIG: "7ed226f7481336663b826975e35b407e55f27ba6750401dcefc464180b3f699f",
     UNDO: "e659d9df45b7d7c075b7ff6a0516b105fd607fc03eb534c38a9d20447141c010",
@@ -100,10 +102,23 @@ def inspect(root=ROOT, read=None):
         raise ValueError("unexpected rollback pairing")
     errors = []
     # Even a new file without a number collision needs review.
+    held = json.loads(checked(CROSS / "jan02-retention-unqualified.json", UNQUALIFIED_PIN, "unqualified inventory"))["files"]
+    held_names = [r["migration"] for r in held]
+    if set(held_names) & set(names):
+        raise ValueError("a migration of the unqualified inventory is in the qualified list")
     for directory, digest in INVENTORY.items():
-        listing = sorted(p.name for p in (root / directory).glob("*.sql"))
-        if sha256("\n".join(listing).encode()).hexdigest() != digest:
+        key, checksum = ("migration", "sha256") if directory == MIG else ("rollback_file", "rollback_sha256")
+        extra = {r[key] for r in held}
+        listing = {p.name for p in (root / directory).glob("*.sql")}
+        # Without exactly these files, the directory must still be the one of the rehearsal.
+        if not extra <= listing or sha256("\n".join(sorted(listing - extra)).encode()).hexdigest() != digest:
             errors.append(f"SQL inventory changed in {directory}")
+        for row in held:
+            path = directory / row[key]
+            try:
+                pin(read(path), row[checksum], str(path))
+            except (FileNotFoundError, ValueError) as e:
+                errors.append(str(e))
     for name, h in reverse.items():
         path = UNDO / name
         try:
@@ -174,6 +189,7 @@ def inspect(root=ROOT, read=None):
     return dict(
         approved_forward=len(approved_rows),
         qualification_only=qualification_only,
+        outside_qualification=held_names,
         forward=len(rows),
         reverse=len(reverse),
         paired=pair,

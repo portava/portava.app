@@ -61,7 +61,7 @@ import { revokeModerationTrustConsequences } from "../services/trust/TrustAdminS
 import { promoteLiveScope, withdrawLiveScope, liveScopeKey } from "../lib/intelLiveScopePromotion.js";
 import { isPromotedScopeActive } from "../lib/liveClaimRead.js";
 import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
-import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom, refusedOwnRestore } from "../lib/adminOwnCases.js";
+import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { ALLOWANCE_MODES } from "../lib/notificationAllowance.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom, refusedOwnRestore } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -888,7 +888,7 @@ const CONSTRAINED_FLAG_METADATA: Record<string, { key: string; allowed: readonly
   // unsafe; it also meant a capability the shipping product could not reach,
   // which is not a capability. Importing the resolver's own list is what stops
   // the two drifting apart again.
-  DISCOVERY_ENGINE_MODE: { key: "mode", allowed: ACCEPTED_ENGINE_MODE_SPELLINGS },
+  DISCOVERY_ENGINE_MODE: { key: "mode", allowed: ACCEPTED_ENGINE_MODE_SPELLINGS }, notification_shared_allowance_enabled: { key: "mode", allowed: ALLOWANCE_MODES }, // 4508: a mode it does not know holds back every discretionary push
 };
 
 router.patch("/admin/feature-flags/:flag/metadata", async (req, res) => {

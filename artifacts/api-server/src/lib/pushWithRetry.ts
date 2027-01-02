@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
 import { addressIsGone, sendPushNotification, type PushPayload, type PushResult } from "./push.js";
-import { PushRetryQueue, pushIsBacked, pushTtlSeconds, pushWantedNow } from "./pushRetryQueue.js";
+import { PushRetryQueue, providerWaitTooLong, pushIsBacked, pushTtlSeconds, pushWantedNow } from "./pushRetryQueue.js"; import { ALLOWANCE_UNAVAILABLE, allowanceOutcome, deliveryClassOf, directDeliveryKey, directPushKind, giveBackUnanswered, noticeDeliveryKey, settleAllowance, takeAllowance, type AllowanceHold } from "./notificationAllowance.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { endedSessionAddresses } from "./pushSessionGate.js";
@@ -56,7 +56,7 @@ export async function sendPushWithRetry(
   recipients: PushRecipient | PushRecipient[],
   payload: PushPayload,
   /** What the push is about, for the checks a retry makes again (preferences, quiet hours, class). Without it the retry is checked as an ordinary push. */
-  about: { category?: string | null; priority?: string | null; eventType?: string | null } = {},
+  about: { category?: string | null; priority?: string | null; eventType?: string | null; /** 4508: names this push when its data does not (the day of a nudge, the level of a milestone). */ deliveryId?: string | null } = {},
 ): Promise<PushResult> {
   // Admin kill switch: push_notifications_enabled is a capability gate seeded
   // true (push on) and admin-writable via PUT /admin/notification-defaults.
@@ -100,10 +100,10 @@ export async function sendPushWithRetry(
     if (list.length === 0) return { sent: 0, errors: [] };
   }
 
-  const allTokens = [...new Set(list.flatMap((r) => r.tokens))];
+  const held = new Map<string, AllowanceHold>(); if (db !== null) { await takeUnits(db, list, payload, about, held); if (list.length === 0) return { sent: 0, errors: [] }; } const allTokens = [...new Set(list.flatMap((r) => r.tokens))]; // 4508: asked last; a recipient over the shared allowance is left out
   // Repair 2: the provider keeps the push only for its useful time (owner decision E), counted from now: this is its event.
   const ttl = payload.ttl ?? pushTtlSeconds(payload, undefined, Date.now(), list.some((r) => pushIsBacked(r.notificationId ?? null, payload)), about.eventType ?? undefined);
-  const result = await sendPushNotification(allTokens, { ...payload, ttl });
+  let result: PushResult; try { result = await sendPushNotification(allTokens, { ...payload, ttl }); } catch (err) { for (const h of held.values()) await settleAllowance(db!, h, "uncertain"); throw err; }
   // Owner decision F: a push sent this way has no attempt row, so the log line is its only record.
   if (result.unconfirmed) logger.warn({ users: list.length, ticketsMissing: result.ticketsMissing }, "push: MONITOR — the provider answered with success and no ticket; accepted_unconfirmed, not sent again");
 
@@ -127,15 +127,15 @@ export async function sendPushWithRetry(
         tokens,
         payload,
         deliveryAttemptId: null, retryAfterMs: result.retryAfterMs, outcomeUnknown: result.outcomeUnknown, acceptancePossible: result.acceptancePossible,
-        lastError: "transient failure on initial attempt",
+        lastError: "transient failure on initial attempt", allowance: held.get(r.userId),
         category: about.category, priority: about.priority, eventType: about.eventType,
-      });
+      }); if (!providerWaitTooLong(result.retryAfterMs, payload, Date.now(), { notificationId: r.notificationId ?? null, eventType: about.eventType ?? null })) held.delete(r.userId); // stored (or possibly stored): the retry settles the unit. Told to wait too long: nothing was stored, and it is settled below
     }
     // Each enqueue reports its own confirmation or failure. Fall through: the requests
     // that did get an answer may still have named dead addresses to clear.
   }
 
-  // Clear tokens Expo reports as permanently dead so we stop pushing to them.
+  for (const r of list) await settleAllowance(db!, held.get(r.userId), allowanceOutcome(r.tokens, result)); // Clear tokens Expo reports as permanently dead so we stop pushing to them.
   // DeviceNotRegistered  — device is permanently gone.
   // InvalidCredentials signals a provider configuration problem. Keep the address.
   const staleTokens = result.errors
@@ -165,4 +165,36 @@ export async function sendPushWithRetry(
   }
 
   return result;
+}
+
+/**
+ * 4508: takes one unit of the shared allowance for each recipient of a discretionary push, and leaves out whoever has none
+ * left, or whose answer could not be read (that push is queued). For every other push it does nothing. One recipient's refusal
+ * or unreadable answer never holds back another's push.
+ */
+async function takeUnits(
+  db: SupabaseClient, list: Array<{ userId: string; notificationId?: string; tokens: string[] }>, payload: PushPayload,
+  about: { category?: string | null; eventType?: string | null; deliveryId?: string | null; priority?: string | null }, held: Map<string, AllowanceHold>,
+): Promise<void> {
+  const kind = directPushKind(payload, about.eventType);
+  const ask = (r: { userId: string; notificationId?: string }) => takeAllowance(db, {
+    recipient: r.userId, kind, category: about.category, key: r.notificationId ? noticeDeliveryKey(r.notificationId) : directDeliveryKey(r.userId, payload, kind, about.deliveryId),
+  });
+  if (deliveryClassOf(kind, about.category) !== "discretionary") { await ask(list[0]!); return; } // as before; reports a kind nobody has classified
+  const refused = new Map<string, number>();
+  for (let i = 0; i < list.length; i += PREFERENCE_READS_AT_ONCE) {
+    await Promise.all(list.slice(i, i + PREFERENCE_READS_AT_ONCE).map(async (r) => {
+      const answer = await ask(r);
+      if (answer.go) { if (answer.hold) held.set(r.userId, answer.hold); return; }
+      refused.set(answer.reason, (refused.get(answer.reason) ?? 0) + 1);
+      // No answer is no refusal: the push is stored, and the retry worker asks again under the same unit.
+      if (answer.reason === ALLOWANCE_UNAVAILABLE && !(await new PushRetryQueue(db).enqueue({
+        notificationId: r.notificationId ?? null, userId: r.userId, tokens: [...r.tokens], payload, deliveryAttemptId: null, lastError: ALLOWANCE_UNAVAILABLE,
+        allowance: answer.hold, category: about.category, priority: about.priority, eventType: about.eventType,
+      }))) await giveBackUnanswered(db, answer.hold);
+      r.tokens = [];
+    }));
+  }
+  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.tokens.length === 0) list.splice(i, 1);
+  if (refused.size > 0) logger.info({ kind, refused: Object.fromEntries(refused) }, "push: held back by the shared allowance for discretionary pushes");
 }
