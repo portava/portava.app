@@ -1267,7 +1267,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/mapProjection.ts": "77a54352bac8af7dd0d2579fe37ca388da3843db",
         "artifacts/api-server/src/routes/mapSearch.ts": "0ff5e194f711de419af5c012f852e11f62d5361d",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "717a783b33aa2d8ad5fe13db8452376778aab378",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "c93cc7bf3ff6ff2063575a6dd8371185f645e28c",
         "artifacts/api-server/src/routes/postcards.ts": "1c043cb1b7637c81c9784327f528d665f11b0d5b",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/wishlist.ts": "26cc8596c3a1d4a76bdb48dab5c131782111fd9d",
@@ -1603,7 +1603,7 @@
       "review20270102HeldMigrations": "The map tile table of the place backup (4466) has no approval, so its file left the migration chain for docs/qualification/migration-crosswalk-dec18/held. query-paths.md keeps QP-36 and says so; the two registry rows of the table are gone, because no migration of the chain creates it. checkProductionDrift.ts has one changed word in the note of discovery_osm_catalog, on the same line. No code of Discovery changed: the function reads the public map for each search while the table is missing. No row moves.",
       "review20270102Ceiling": "The Memory card in Telegraph takes the owner's ceiling for the audience into account before it names a city. Who may see the card did not change. No row moves.",
       "review20270102DriftEntry": "2 January 2027, read again: checkProductionDrift.ts lost one entry, discovery_osm_catalog. No migration of the chain declares that table while 4466 is held, so the entry named nothing that the check could compare. No row of this census rests on it: the place lookup works without the table, only slower.",
-      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. package.json got one more test file in its list; the scripts that this census cites are the same. In mediaFeed.ts only stamps changed: the writer of watch_feed impressions, which this census names, is as it was. The shared freshness script adds lib/postStamps.ts to the Media scope only; the scope and the rules of this census are unchanged. No row moves."
+      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. package.json got one more test file in its list; the scripts that this census cites are the same. In mediaFeed.ts only stamps changed: the writer of watch_feed impressions, which this census names, is as it was. The shared freshness script adds lib/postStamps.ts to the Media scope only; the scope and the rules of this census are unchanged. The Gems feed reads the stamps of its page too, in place of a fixed 0 and not stamped; which gems are served, and to whom, did not change. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2734,7 +2734,7 @@
         "artifacts/api-server/src/routes/highlights.ts": "84fbc241d5ba6227bb1f6d965de71181a632555a",
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "717a783b33aa2d8ad5fe13db8452376778aab378",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "c93cc7bf3ff6ff2063575a6dd8371185f645e28c",
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/nearbyReachable.ts": "fd7318a86567b71ceffd4ffb0d30ac1695c550c4",
@@ -3193,7 +3193,7 @@
       "review20270102HeldMigrations": "The inventory was derived again: 1,233 migration files instead of 1,235, because 4466 and 4505 are held outside the chain. Neither names a messaging table, and the 77 files that do are the same. frozenMigrationRoots.ts pins the four held SQL files by hash; no older entry changed. No row moves.",
       "review20270102Privacy": "Location & Availability offers No location for Discovery beside city and neighborhood, and says when sharing is paused. The invisible mode predicate, the planner exception and the readers of availability still govern T29 and T421. No row moves.",
       "review20270102Ceiling": "The Memory card in Telegraph takes the owner's ceiling for the audience into account before it names a city. Who may see the card did not change. No row moves.",
-      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The block read that this census cites in mediaFeed.ts (readPairExclusion in verifyMediaAccess) is unchanged and is still asked before a stamp. No message, thread or card reads a stamp. The shared freshness script adds lib/postStamps.ts to the Media scope only; the scope and the rules of this census are unchanged. No row moves."
+      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The block read that this census cites in mediaFeed.ts (readPairExclusion in verifyMediaAccess) is unchanged and is still asked before a stamp. No message, thread or card reads a stamp. The shared freshness script adds lib/postStamps.ts to the Media scope only; the scope and the rules of this census are unchanged. The Gems feed reads the stamps of its page too, in place of a fixed 0 and not stamped; which gems are served, and to whom, did not change. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3512,7 +3512,7 @@
         "artifacts/api-server/src/routes/adminCompass.ts": "8abd649b79c4d1f37d3bb030c45a7bfb5b0af5b4",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/compassHome.ts": "d80021e3154a1eaae7f6e4810452212df90d125c",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "717a783b33aa2d8ad5fe13db8452376778aab378",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "c93cc7bf3ff6ff2063575a6dd8371185f645e28c",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/messaging.ts": "b60a5196bc0a0dd9e4bbcde152a969d50c743207",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
@@ -3671,7 +3671,7 @@
       "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. There is no change to references, location permissions, mapping or projections.",
       "review20270102Privacy": "CompassPreferencesStore checks the saved visibility before it replaces a wider choice. City only sets a Pulse limit where one is needed, keeps Exact hidden on posts and returns a wider Discovery choice to the city. A hide made at the same moment stays. A pause or a mode set at the same moment stops an older save from sharing again. Rows cannot hold the wider words before the unnumbered proposal for them is installed. No ranking, memory or trip access rule changed. No row moves.",
       "review20270102Ceiling": "The Memory tools give another person place words no finer than the owner's ceiling for that audience, also while the Memory's own precision is switched off. A ceiling that cannot be read hides the place. Ranking, tools and limits did not change. No row moves.",
-      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. mediaFeed.ts changed in the stamp counts, the viewer's stamp of the grid, and the like route, where an author may now stamp their own post. Ranking leaves the author's own stamp out. This census cites no line of the file, and its boost restriction (loadBoostLiftWithheld) is read as before. The liked signal of the route is unchanged. No row moves."
+      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. mediaFeed.ts changed in the stamp counts, the viewer's stamp of the grid, and the like route, where an author may now stamp their own post. Ranking leaves the author's own stamp out. This census cites no line of the file, and its boost restriction (loadBoostLiftWithheld) is read as before. The liked signal of the route is unchanged. The Gems feed reads the stamps of its page too, in place of a fixed 0 and not stamped; which gems are served, and to whom, did not change. No row moves."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4696,7 +4696,7 @@
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "aef0c767e32be46480fe8d48be11ac076ec053d1",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "2104ec26d4b11759e324c7b450f54d725ef44444",
         "travel-buddy-standalone/src/services/messaging.ts": "fe1397efa7bea09a672c481e04238a223095b01e",
-        "travel-buddy-standalone/src/components/media/GridTile.tsx": "98f602e41476757329ce107b9fb947c642e12c83",
+        "travel-buddy-standalone/src/components/media/GridTile.tsx": "54d8f48219412a4fedefd90befe53f2ad1ff47e5",
         "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "6c5e9a5fdf2dd4f5b130a2d44f47292bbf4d1f60",
         "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "b8b7efc2707e831d1664814d5678c35d59e387f2",
         "travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.scrollRender.component.test.tsx": "da7a5cb7df998f69aa1e69b45afb0a30b76c7984",
@@ -4715,7 +4715,7 @@
         "travel-buddy-standalone/src/lib/viewerContext.ts": "7e7f6452ad07dcc40d59b8f2d6b0772c36edad7d",
         "travel-buddy-standalone/src/services/mediaFeed.ts": "b1991b5c881eb146cae8d149bff8115e4528317b",
         "travel-buddy-standalone/src/stores/mediaStore.ts": "fa469b43a0e25cd2b2d0f2d445cdf07412e2e040",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "717a783b33aa2d8ad5fe13db8452376778aab378",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "c93cc7bf3ff6ff2063575a6dd8371185f645e28c",
         "artifacts/api-server/src/test/mediaReportIntent.test.ts": "a72e225ab239d70c552c7d2d026dbe1b280a60ce",
         "travel-buddy-standalone/src/components/media/GemsFeed.tsx": "7f060fabd43d8d96b876853a528b3a0ebd27bfec",
         "travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx": "54f01f3815c06377942ff331d733cbf57abd57cb",
@@ -4875,7 +4875,7 @@
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.tapToPlayPolicy.component.test.tsx": "aca2d43c435fa5d991299c036d6f784afe0fe5b6",
         "travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx": "f659c6d33e956a94cd165b8fdc044dc225b47966",
         "travel-buddy-standalone/src/components/selectors/GlobalPlacePicker.tsx": "40a5fa9b39db7977b6d72bbf5d09bbc9e57f1ff0",
-        "travel-buddy-standalone/src/components/stamps/StampButton.tsx": "e27eaf51bf17b8bac789389f0206b1d34e811d54",
+        "travel-buddy-standalone/src/components/stamps/StampButton.tsx": "4a693accb51f960375d9a06584879953bc272dd2",
         "travel-buddy-standalone/src/components/ui/AppHeader.tsx": "fe0b4f6db236b8933b696d8b8279896129c6c04a",
         "travel-buddy-standalone/src/components/ui/Avatar.tsx": "820827909dfbacaede47bfd1fce16eea578eb19d",
         "travel-buddy-standalone/src/components/ui/EmptyState.tsx": "210c47066a9eb791e16460ced51b2296389bb875",
@@ -5090,9 +5090,9 @@
         "travel-buddy-standalone/src/services/media/__tests__/iosUploadTask.test.ts": "e55de64de0b208a93d5ee9f475e7e3ab6569e8aa",
         "travel-buddy-standalone/app/media-viewer/__tests__/mediaViewer.videoFile.component.test.tsx": "b7ff3cd892131ca5d1b60cace8934cd2eee0e7c7",
         "travel-buddy-standalone/src/components/media/__tests__/WatchVideoCell.signed.component.test.tsx": "038d8f9daf2d8f82a3569474c8380bb781582293",
-        "travel-buddy-standalone/src/hooks/useStamp.ts": "2a6abdd11dde52fe1a9938e34ce88ff80a704c52",
+        "travel-buddy-standalone/src/hooks/useStamp.ts": "344181ab2a35a074adb5b6b11774a21b4e59bc5c",
         "artifacts/api-server/src/routes/engagement.ts": "0e8a6dae293c5f160af280d321940f4417b4c74a",
-        "artifacts/api-server/src/lib/postStamps.ts": "424959b78559aec7f141913dd4fdb39d247cebd0"
+        "artifacts/api-server/src/lib/postStamps.ts": "0ce4bc5b11ea3a0e8b34eb5a1aafe5fc6c596a7c"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -5347,7 +5347,7 @@
       "review20270102IosRenewalJoined": "Joined with the version in which background uploads ship off. That switch is unchanged, so no upload of a normal build reaches the renewed iOS session. Both groups of device tests are kept. The addresses in the census were set again for the joined files. No row moves.",
       "review20270102Videos": "Watch and the media viewer sign an uploaded video before the player gets it, Watch for the open video and its two neighbours. Grid sessions are UUIDs, which the server keeps. The Memory card in Telegraph follows the owner's ceiling for the place. Sound, captions, view counting and the poster rules did not change. No row moves.",
       "review20270102StampsJoin": "Reviewed 2027-01-02 on joining the stamp and like repair (fbacb3ec8f, ef0f481533). The stamp's mark is drawn inside the item at the finger, the fill and the count change at the press, a removal is quiet, and a double tap in Watch only adds. No verdict of this census rests on the old flight across the window. Watch asks for a private video's address again on the first arrival when the request made one swipe ahead had failed. The cited lines were moved with the code.",
-      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The last section of the census says what changed: the grid answers with the real stamp, a page without that state lets the button read it, a tap whose answer was lost reads the state again, and an author may stamp their own post without lifting it in ranking. MD203, MD386, MD408 and MD424 and sections 31.12, 31.13 and 47 were read against the code. The idle and stamped colours did not change. engagement.ts names each person who stamped a post once, from both kinds of row, and still answers that the list could not be read in place of an empty one. No row moves."
+      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The last section of the census says what changed: the grid answers with the real stamp, a page without that state lets the button read it, a tap whose answer was lost reads the state again, and an author may stamp their own post without lifting it in ranking. MD203, MD386, MD408 and MD424 and sections 31.12, 31.13 and 47 were read against the code. The idle and stamped colours did not change. engagement.ts names each person who stamped a post once, from both kinds of row, and still answers that the list could not be read in place of an empty one. The Gems feed reads the stamps of its page too, in place of a fixed 0 and not stamped; which gems are served, and to whom, did not change. A state that a person may not read is drawn as nothing, not as unread, and a press that overtook the first read and was refused is followed by a new read. No row moves."
     },
     {
       "census": "census-sensing.md",
@@ -9967,7 +9967,7 @@
         "artifacts/api-server/src/routes/geofence.ts": "0ad9c794cd14c0a8572c42ea9d0401a50d2387b5",
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "717a783b33aa2d8ad5fe13db8452376778aab378",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "c93cc7bf3ff6ff2063575a6dd8371185f645e28c",
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/messaging.ts": "b60a5196bc0a0dd9e4bbcde152a969d50c743207",
         "artifacts/api-server/src/routes/passport.ts": "8cd30697df3d8a7199e8ece4631f57a56c6afd51",
@@ -10206,7 +10206,7 @@
       "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES.",
       "review20270102GuardedAccept": "An unfinished acceptance may reopen a direct pair only through the guarded command. A missing command fails closed. The paired SQL also refuses a stale decline after a successful first insert. This changes when the pair can open. It does not change trust scoring, thresholds or eligibility.",
       "review20270102Privacy": "The Settings entry, the privacy page and both suites were read against TV-7c. Signed-out readers can read the identity information and use account help where a public link is set. Personal controls are only for signed-in readers. The order of deletion and the 90-day clean-up are described as before. TV-7c stays W.",
-      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The profile, Buddy and event pages no longer pass a made-up 0 and not stamped to the button, which reads both itself. A stamp is no trust evidence: no emitter and no reader of the ledger changed, posts.ts still emits pulse_post_created after the same early returns, and the age and country reads of mediaFeed.ts are the same. No row moves."
+      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The profile, Buddy and event pages no longer pass a made-up 0 and not stamped to the button, which reads both itself. A stamp is no trust evidence: no emitter and no reader of the ledger changed, posts.ts still emits pulse_post_created after the same early returns, and the age and country reads of mediaFeed.ts are the same. The Gems feed reads the stamps of its page too, in place of a fixed 0 and not stamped; which gems are served, and to whom, did not change. No row moves."
     },
     {
       "census": "census-wall.md",
@@ -10414,7 +10414,7 @@
         "artifacts/api-server/src/lib/deletionDispositions.ts": "e8347f90284774eff867fe248ab8e3d3ca9d3e5e",
         "artifacts/api-server/src/lib/inputAssistance/gateway.ts": "2e61cb2f276965ea69c2b226d536745f3fb06f3a",
         "artifacts/api-server/src/lib/media/mediaProjection.ts": "edfbb170fb71fe498292dd04fa38d85b465adba7",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "717a783b33aa2d8ad5fe13db8452376778aab378",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "c93cc7bf3ff6ff2063575a6dd8371185f645e28c",
         "artifacts/api-server/src/routes/postcards.ts": "1c043cb1b7637c81c9784327f528d665f11b0d5b",
         "artifacts/api-server/src/routes/posts.ts": "a3d6377c1178ceaa70345386d2ee3abc25e82e2f",
         "artifacts/api-server/src/routes/rentABuddy.ts": "f51477a247f96824cf5091cf44e942f74feaffc8",
@@ -10499,7 +10499,7 @@
       "review20270101OwnerAnswerDeposit": "2027-01-01: no new offer and no new package of a Buddy asks for a deposit (owner decision 2026-10-04). In rentABuddy.ts one line changed: a new package names its deposit as none instead of taking the 20 percent that the column starts with. No read and no rule of a booking changed. NO ROW MOVES.",
       "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES.",
       "review20270101ReviewRepairs": "Small repairs after a second reading. A call for help no longer moves last_seen_at, so the place that was shared before it ends a day after it was shared; when the ended place cannot be taken away first, or the end of the trip cannot be read, the call is stored without any place (routes/circle.ts, lib/circlePresenceExpiry.ts is a comment). The chat header shapes a circle row with shapePresence, as the circle's own list does: no venue for 'Status only', and no ended place (routes/telegraphSharedContext.ts). Where the block list cannot be read, a withheld location reads 'Location shared' and not '\u2026, ended' (services/telegraph/locationAcrossBlocks.ts, TypedMessageRenderer.tsx, SemanticLayersStrip.tsx). A retried postcard reservation whose slot the clean-up is taking away answers 'try again' in place of a final refusal; a removed file is still refused (routes/postcards.ts). A Buddy offer says how it is paid now, whole in the app or in cash, without a deposit (routes/rentABuddyMarketplace.ts, offers.tsx). Two backdrops of MemoryActionBar.tsx answer VoiceOver's double tap. The line links moved with it. NO ROW MOVES.",
-      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The Wall reads no stamp. The save route, the writer of the capture time, the feed variant and the two block reads that this census cites are unchanged in mediaFeed.ts and posts.ts. No row moves."
+      "review20270102OneStamp": "Re-read 2027-01-02. A post has one stamp per person, given in Watch or on its own page, and both kinds of stored row are counted once. The Wall reads no stamp. The save route, the writer of the capture time, the feed variant and the two block reads that this census cites are unchanged in mediaFeed.ts and posts.ts. The Gems feed reads the stamps of its page too, in place of a fixed 0 and not stamped; which gems are served, and to whom, did not change. No row moves."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",

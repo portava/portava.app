@@ -396,24 +396,29 @@ const unclearStatus = (status: number): { unclear?: true } => (status >= 500 ? {
  * GET /stamps/state/:entityType/:entityId
  * The count and one's own stamp, for a page whose own answer carries neither,
  * and to learn what became of a stamp whose answer was lost.
+ *
+ * `refused`: this person may not see it, nobody is signed in, or the server is
+ * older than this address. That is no fault, so nothing is drawn as unreadable.
  */
+export type StampStateAnswer = { ok: true; data: EntityStampResult } | { ok: false; message: string; refused?: true };
+
 export async function readStampState(
   entityType: string,
   entityId: string,
   timeoutMs = 8_000,
-): Promise<ApiResult<EntityStampResult>> {
-  return withServiceRequest<ApiResult<EntityStampResult>>(async (request) => {
+): Promise<StampStateAnswer> {
+  return withServiceRequest<StampStateAnswer>(async (request) => {
     const token = await request.token(freshToken);
-    if (!token) return { ok: false, message: 'Not authenticated' };
+    if (!token) return { ok: false, message: 'Not authenticated', refused: true };
     const res = await request.fetch(
       `${apiBase()}/api/stamps/state/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
-    if (!res.ok) return { ok: false, message: `API ${res.status}` };
+    if (!res.ok) return { ok: false, message: `API ${res.status}`, ...([401, 403, 404].includes(res.status) ? { refused: true as const } : {}) };
     const data = await res.json();
     if (!Number.isSafeInteger(data?.stampCount) || data.stampCount < 0 || typeof data.isStamped !== 'boolean') {
       return { ok: false, message: 'The stamp could not be read.' };
     }
     return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: data.isStamped } };
-  }, { timeoutMs }).catch((e: unknown): ApiResult<EntityStampResult> => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
+  }, { timeoutMs }).catch((e: unknown): StampStateAnswer => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
 }

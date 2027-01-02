@@ -31,8 +31,8 @@ export interface UseStampReturn {
   isStamped: boolean;
   /** True while the API call is in-flight (prevents double-taps). */
   isLoading: boolean;
-  /** True while the state is read for the first time: draw no count yet, not even the unread mark. */
-  isReading?: boolean;
+  /** True while the state is read for the first time, and where this person may not read it: draw no count, not even the unread mark. */
+  countHidden?: boolean;
   /**
    * Toggle stamp state. Resolves after the API call completes (or fails)
    * with the FINAL confirmed { isStamped, count } — callers that need the
@@ -56,11 +56,11 @@ export interface UseStampController extends UseStampReturn {
   add: () => StampAddOutcome;
 }
 
-/** The state the server has now, or null when it cannot be read. Never throws. */
-async function askAgain(entityType: string, entityId: string): Promise<EntityStampResult | null> {
+/** The state the server has now, null when it cannot be read, or 'refused' when this person may not read it. Never throws. */
+async function askAgain(entityType: string, entityId: string): Promise<EntityStampResult | 'refused' | null> {
   try {
     const now = await readStampState(entityType, entityId);
-    return now.ok ? now.data : null;
+    return now.ok ? now.data : now.refused ? 'refused' : null;
   } catch { return null; }
 }
 
@@ -75,7 +75,7 @@ export function useStamp({
   const [count, setCount]       = useState<number | null>(initialCount);
   const [isStamped, setIsStamped] = useState(initialIsStamped ?? false);
   const [isLoading, setIsLoading] = useState(false);
-  const [isReading, setIsReading] = useState(mustRead);
+  const [countHidden, setCountHidden] = useState(mustRead);
 
   const key = `${entityType}:${entityId}`;
   const active = useRef({ key, generation: 0 });
@@ -84,18 +84,21 @@ export function useStamp({
   const adding = useRef(false);
   /** Presses so far: a first read that a press has overtaken is not applied. */
   const presses = useRef(0);
+  /** Whether the state drawn is one that the page or the server gave. */
+  const known = useRef(!mustRead);
   if (active.current.key !== key) {
     active.current = { key, generation: active.current.generation + 1 };
     inFlight.current = null;
   }
   useEffect(() => {
-    setCount(initialCount); setIsStamped(initialIsStamped ?? false); setIsLoading(false); setIsReading(mustRead);
+    setCount(initialCount); setIsStamped(initialIsStamped ?? false); setIsLoading(false); setCountHidden(mustRead); known.current = !mustRead;
     if (!mustRead) return;
     const { generation } = active.current, before = presses.current;
     void askAgain(entityType, entityId).then((now) => {
       if (active.current.key !== key || active.current.generation !== generation || presses.current !== before) return;
-      if (now) { setIsStamped(now.isStamped); setCount(now.count); }
-      setIsReading(false); // unread: the count stays null and is drawn as unread, and a press still stamps
+      if (now === 'refused') return; // nothing is drawn beside the button, and a press is answered by the server
+      if (now) { setIsStamped(now.isStamped); setCount(now.count); known.current = true; }
+      setCountHidden(false); // unread: the count stays null and is drawn as unread, and a press still stamps
     });
     // Reset only when the entity changes; an optimistic count owns this entity until settled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,7 +114,6 @@ export function useStamp({
     const prevCount = count;
     adding.current = !wasStamped;
     presses.current += 1;
-    setIsReading(false);
     setIsLoading(true);
     setIsStamped(!wasStamped);
     setCount(stepCount(prevCount, !wasStamped));
@@ -123,10 +125,14 @@ export function useStamp({
             ? await unstampEntity(entityType, entityId)
             : await stampEntity(entityType, entityId);
         } catch { result = { ok: false, message: 'Network error', unclear: true }; }
-        // No usable answer is not a refusal: what the server has now decides.
-        const settled = result.ok ? result.data : result.unclear ? await askAgain(entityType, entityId) : null;
+        // No usable answer is not a refusal: what the server has now decides. So it
+        // does after a refusal, where the press overtook the first read of the state.
+        const now = result.ok ? result.data : result.unclear || !known.current ? await askAgain(entityType, entityId) : null;
+        const settled = now === 'refused' ? null : now;
         const final = settled ?? { isStamped: wasStamped, count: prevCount };
         if (current()) {
+          if (settled) known.current = true;
+          setCountHidden(!known.current && now === 'refused');
           setIsStamped(final.isStamped); setCount(final.count);
           if (final.isStamped === wasStamped) notDone(wasStamped ? 'remove your stamp' : 'stamp this');
         }
@@ -149,5 +155,5 @@ export function useStamp({
     return 'added';
   }, [isStamped, toggle]);
 
-  return { count, isStamped, isLoading, isReading, toggle, add };
+  return { count, isStamped, isLoading, countHidden, toggle, add };
 }

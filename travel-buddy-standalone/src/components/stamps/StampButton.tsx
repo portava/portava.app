@@ -128,7 +128,7 @@ export function StampButton({
     initialIsStamped, enabled: !controlledStamp,
   });
   // Drawn as it is. The names are kept from when this was a delayed copy.
-  const { count: visualCount, isStamped: visualIsStamped, isLoading, isReading = false, toggle } = controlledStamp ?? privateStamp;
+  const { count: visualCount, isStamped: visualIsStamped, isLoading, countHidden = false, toggle } = controlledStamp ?? privateStamp;
 
   // ── Local button animation (press bounce + count pop) ────────────────────
   const { buttonStyle, countStyle, playStamp, playUnstamp } = useStampAnimation();
@@ -170,7 +170,7 @@ export function StampButton({
         onPress={handlePress}
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'} accessibilityValue={spokenValue(isReading ? undefined : spokenCount(visualCount))}
+        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'} accessibilityValue={spokenValue(countHidden ? undefined : spokenCount(visualCount))}
         accessibilityState={{ selected: visualIsStamped }} aria-pressed={visualIsStamped}
         disabled={isLoading}
       >
@@ -188,7 +188,7 @@ export function StampButton({
             <StampIcon size={iconSize} active={visualIsStamped} {...(tone === 'onDark' && !visualIsStamped ? { color: color.onInk } : {})} />
           </View>
 
-          {!isReading && (visualCount === null || visualCount > 0) && (
+          {!countHidden && (visualCount === null || visualCount > 0) && (
             <Animated.View style={countStyle as AnimatedStyle<ViewStyle>}>
               <Text
                 style={tone === 'onDark' ? [s.count, onDark.count] : [s.count, visualIsStamped && s.countActive]}

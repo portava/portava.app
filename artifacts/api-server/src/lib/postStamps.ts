@@ -16,7 +16,7 @@
  * the type of a hidden gem stamped from a media surface; that id is no post's,
  * so nothing here counts it for one.
  */
-import { FailedSources, exactCount, known, readWhole, afterKey, viewerRowIds, type Read } from "./feedReads.js";
+import { FailedSources, countRowsPerId, exactCount, known, readWhole, afterKey, viewerRowIds, type Read } from "./feedReads.js";
 
 /** The types under which a stamp on a post is, or was, stored. */
 export const POST_STAMP_TYPES = ["post", "media"] as const;
@@ -115,6 +115,18 @@ export async function loadPostStampStates(
   const [countRead, ownRead] = await Promise.all([
     countPostStampers(sc, ids),
     viewerRowIds(sc, "content_stamps", "entity_id", ids, (q) => q.eq("user_id", viewerId).in("entity_type", POST_STAMP_TYPES)),
+  ]);
+  const counts = known(countRead, failed, "content_stamps"), own = known(ownRead, failed, "content_stamps");
+  return (id) => ({ count: counts ? (counts.get(id) ?? 0) : null, own: own ? own.has(id) : null });
+}
+
+/** The same for a page of hidden gems, whose stamps are kept as 'gem'. The Gems feed answered 0 and "not stamped" for every one. */
+export async function loadGemStampStates(
+  sc: any, ids: readonly string[], viewerId: string, failed: FailedSources,
+): Promise<(id: string) => PostStampState> {
+  const [countRead, ownRead] = await Promise.all([
+    countRowsPerId(sc, "content_stamps", "entity_id", ids, (q) => q.eq("entity_type", "gem")),
+    viewerRowIds(sc, "content_stamps", "entity_id", ids, (q) => q.eq("user_id", viewerId).eq("entity_type", "gem")),
   ]);
   const counts = known(countRead, failed, "content_stamps"), own = known(ownRead, failed, "content_stamps");
   return (id) => ({ count: counts ? (counts.get(id) ?? 0) : null, own: own ? own.has(id) : null });

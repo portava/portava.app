@@ -331,7 +331,7 @@ export interface HydrateGemInput {
    * The gem's LIVE save count (hidden_gem_saves), or `null` when it could not be
    * read. Absent: the legacy cached hidden_gems.save_count (census-media §47).
    */
-  saveCount?: number | null;
+  saveCount?: number | null; /** People who stamped the gem, and whether the viewer did; null where unread, or where the caller read none. */ stamps?: PostStampState;
   /** Submitter's profile row (pre-fetched). */
   submitterProfile: any;
   /** Coordinates already resolved via HiddenGemPrivacyGuard for this viewer. */
@@ -415,7 +415,7 @@ export function hydrateGemFeedItem(input: HydrateGemInput): MediaFeedItem {
 
   const stats: MediaFeedStats = {
     viewCount: gem.visit_count ?? 0,
-    likeCount: 0,
+    likeCount: input.stamps?.count ?? null,
     // census-media §47: the live count when the caller read one (null = unread),
     // the legacy cached column only when no count was read at all.
     saveCount: input.saveCount !== undefined ? input.saveCount : (gem.save_count ?? 0),
@@ -435,7 +435,7 @@ export function hydrateGemFeedItem(input: HydrateGemInput): MediaFeedItem {
   };
 
   const viewerState: MediaFeedViewerState = {
-    hasLiked: false,
+    hasLiked: input.stamps?.own ?? null,
     hasSaved: savedGemIds ? savedGemIds.has(gem.id) : null,
     isFollowingCreator: isOwnItem ? true : input.followStateUnknown ? null : isFollowing,
     hasFollowRequestPending: false,

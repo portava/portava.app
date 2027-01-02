@@ -197,7 +197,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
         <StampButton
           entityType="media"
           entityId={item.id}
-          initialCount={item.stampCount ?? null}
+          initialCount={item.stampCount === undefined ? 0 : item.stampCount}
           initialIsStamped={item.isStampedByViewer ?? false}
           iconSize={20} tone="onDark"
         />

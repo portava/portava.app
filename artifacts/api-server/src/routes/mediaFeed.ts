@@ -70,7 +70,7 @@ import {
   applyCursorFilter,
 } from "../lib/mediaCursor.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { POST_STAMP_TYPES, countPostStampers, countPostStamps, loadPostStampStates } from "../lib/postStamps.js"; import { verifyPostStampAccess } from "./contentStamps.js"; import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js";
+import { POST_STAMP_TYPES, countPostStampers, countPostStamps, loadGemStampStates, loadPostStampStates } from "../lib/postStamps.js"; import { verifyPostStampAccess } from "./contentStamps.js"; import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { loadBoostLiftWithheld } from "../compass/CompassFeedBuilder.js"; import { withPostLiftSwitchedOff } from "../lib/chosenVisibility.js"; // lead ruling D-24c: the ONE restriction reader Compass and Media share
 import {
   rankMediaFeed, mediaBoostLiftAuthors, // D-24c: no boost lift under a messaging restriction
@@ -1159,7 +1159,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
   // this feed saves). A read that fails is null on every item and is named in
   // failedSources; the privacy gates in hydrateGemFeedItem still read an
   // unknown follow as "not following" — they fail closed on it.
-  const [gemReads, allowedRealNameIds] = await Promise.all([
+  const [gemReads, allowedRealNameIds, gemStampsOf] = await Promise.all([
     loadGemPageReads(sc, user.id, gemIds, submitterIds, gemsFailed),
     // ↑ census-media §47. What each field of a Gems item means after this read:
     //   viewerState.hasSaved            true / false, or null — hidden_gem_saves unread
@@ -1176,7 +1176,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     // no claim, so it is left as it was.
     // (Display-name privacy, below, is unchanged.)
     // ─────────────────────────────────────────────────────────────────────────
-    nameVisibilitySet(sc, submitterIds),
+    nameVisibilitySet(sc, submitterIds), loadGemStampStates(sc, gemIds, user.id, gemsFailed), // stats.likeCount, viewerState.hasLiked: null when unread
   ]);
 
   // Resolve safe, privacy-filtered coordinates per gem (exact/approximate/hidden
@@ -1198,7 +1198,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       gem,
       viewerUserId: user.id,
       allowedRealNameIds,
-      savedGemIds: gemReads.saved, followStateUnknown: gemReads.following === null, saveCount: gemReads.saveCounts ? (gemReads.saveCounts.get(gem.id as string) ?? 0) : null, // census-media §47
+      savedGemIds: gemReads.saved, followStateUnknown: gemReads.following === null, saveCount: gemReads.saveCounts ? (gemReads.saveCounts.get(gem.id as string) ?? 0) : null, stamps: gemStampsOf(gem.id as string), // census-media §47
       followedCreatorIds: gemReads.following ?? new Set<string>(),
       submitterProfile: profileMap.get(gem.submitted_by) ?? null,
       resolvedCoords: coordsByGemId.get(gem.id as string) ?? null,
