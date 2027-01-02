@@ -136,6 +136,10 @@ BEGIN
   IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
    RAISE EXCEPTION 'Not ready: 4403 is installed and has to be rolled back before 4395';
   END IF;
+  IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN
+   RAISE EXCEPTION 'Not ready: 4440 is installed and has to be rolled back before 4395'
+      USING HINT = 'Roll back 4441 before 4440, if it is installed.';
+  END IF;
  END IF;
 END $$;
 \echo 'ready'
