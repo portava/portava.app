@@ -265,7 +265,7 @@ describe("POST /users/:id/open-thread — a failed rejoin is not an open thread"
 
 describe("POST /message-requests/:id/accept — a failed rejoin is not an accepted request", () => {
   it("#357 a missing rejoin command never falls back to an unguarded membership change", async () => {
-    _setTestClient(makeClient({authUserId: ALICE, missingCommand: true}) as any, true);
+    _setTestClient(makeClient({ authUserId: ALICE, missingCommand: true }), true);
     const reply = await callApi("POST", `/api/message-requests/${REQID}/accept`);
     assert.equal(reply.status, 503);
     assert.equal(reply.body?.error, "degraded_unavailable");

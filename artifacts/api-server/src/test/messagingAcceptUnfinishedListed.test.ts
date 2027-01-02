@@ -306,18 +306,27 @@ describe("a block between the two ends an unfinished accept for good", () => {
     assert.equal(reply.status, 503);
   });
 
-  it("lifted while the held-up accept goes on: the accept counts, and lifting it can be repeated", async () => {
+  it("a block wins before rejoin, and retrying the unblock ends the unfinished acceptance", async () => {
     await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
     const slow = await w.api(), other = await w.api();
-    const { answered } = await acceptWakesFirst("request:hold", slow, (op) => op.label === "request:cancelled" && op.query.has("updated_at"), async () => {
+    const { accepted, answered } = await acceptWakesFirst("request:hold", slow, (op) => op.label === "request:cancelled" && op.query.has("updated_at"), async () => {
       await block(other, BEN, ANA);
       return unblock(other, BEN, ANA);
     });
-    const p = await w.picture();
-    assert.deepEqual([p.request, p.conversations.map((c) => c.active)], ["accepted", [2]]);
-    assert.equal(answered.status, 503);
+    // The lease changed while the first unblock was checking it. The block still
+    // applies when the guarded rejoin runs, so neither membership may reopen.
+    assert.deepEqual([accepted.status, answered.status], [403, 503]);
+    assert.equal(accepted.body.threadId, undefined);
+    assert.equal((await w.gw.rows("blocks")).length, 1);
+    const before = await w.picture();
+    assert.deepEqual([before.request, before.conversations.map(c => c.active), before.accepted], ["accepted", [0], 0]);
     assert.equal((await unblock(other, BEN, ANA)).status, 200);
-    assert.equal((await w.picture()).request, "accepted");
+    assert.equal((await w.gw.rows("blocks")).length, 0);
+    assert.equal((await slow.accept()).status, 400);
+    await w.settle();
+    const after = await w.picture();
+    assert.deepEqual([after.request, after.conversations.map(c => [c.active, c.messages.length]), after.accepted, after.trust],
+      ["cancelled", [[0, 1]], 0, 0]);
   });
 
   it("and lifted before the two minutes are over", async () => {
