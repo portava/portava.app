@@ -180,6 +180,23 @@ remain under the owner's control. The helper requests no background time.
 
 ## Recover expired upload links without unlocking
 
+Before submitting a private post, confirm that the owner has configured
+a passcode and the phone requires it immediately. A dark display and a
+positive screen-lock reading can coincide with available protected data.
+Leave changes to the passcode to the owner.
+
+Apply [the timing helper](prepare-control.py) to a separate, unminified
+Metro export for the device test. The helper checks the one-byte control
+response before staging any ranges. If that response fails, the normal
+transport can retry a single part. The helper covers this path too. After
+one successful check it allows replacement URLs for the same slot without
+a second wait. Keep the original bundle for restoration.
+
+```sh
+python3 docs/qualification/ios-uploads/test-control.py
+python3 docs/qualification/ios-uploads/prepare-control.py clean.jsbundle timed.jsbundle
+```
+
 1. Use the private test account and USB API. Run two local Storage
    processes against the same private bucket and database. Give the first
    signer `UPLOAD_SIGNED_URL_EXPIRATION_TIME=15` and the replacement signer
