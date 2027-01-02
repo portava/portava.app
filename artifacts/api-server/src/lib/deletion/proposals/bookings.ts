@@ -9,13 +9,16 @@ export const bookings: GroupProposals = { group: {
   {
     table: 'buddy_booking_change_requests', fate: 'unname',
     steps: [
+      { act: 'delete', column: 'booking_id', through: { table: 'rent_buddy_bookings', key: 'id', by: 'traveler_id' }, only: { column: 'change_field', in: ['meeting_place'] } },
+      { act: 'delete', column: 'requested_by', only: { column: 'change_field', in: ['meeting_place'] } },
       { act: 'clear', column: 'requested_by', empty: ['reason'] },
       { act: 'clear', column: 'responded_by', empty: ['response_note'] },
     ],
-    holds: 'Requests to change the date, time, length or price of a booking, with notes.',
-    why: 'What was asked and agreed stays for the other person. Your name and what you wrote go.',
-    evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.",
+    holds: 'Requests to change the date, time, length, price or meeting place of a booking, with notes.',
+    why: 'What was asked and agreed stays for the other person. Your name and what you wrote go. A suggested meeting place goes when you were the traveller of that booking or suggested it yourself.',
+    evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it. The separate 4467 change is outside this beta batch. On histories that allow meeting_place we remove the suggestion for the traveller and for the person who suggested it, as decided on 25 December 2026.",
     others: 'The other person of the booking. Today the Buddy loses these requests when the traveller leaves.',
+    doubt: 'An accepted place on the booking itself follows the separate rent_buddy_bookings decision.',
   },
   {
     table: 'buddy_booking_events', fate: 'unname',

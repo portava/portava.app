@@ -122,9 +122,9 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The other person keeps the history, and the books have to be complete. Today bookings and tips vanish from the account of the Buddy, or one old booking keeps a Buddy from ever leaving.
 
-67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Approved on 2026-12-24.**
+67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Approved on 2026-12-25.**
 
-[Every table of this group](proposals/bookings.md). Digest `cb849e689f26`.
+[Every table of this group](proposals/bookings.md). Digest `9d64386a9059`.
 
 ## 13. Buddy pages, offers and trials
 

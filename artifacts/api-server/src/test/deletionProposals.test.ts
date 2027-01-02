@@ -46,9 +46,9 @@ const namesOf = (proposals: readonly TableProposal[]) => proposals.map(({ table 
 after(() => { assert.equal(readFileSync(REAL, 'utf8'), asFound, 'no test wrote to the real approvals'); });
 
 describe('what counts as approved', () => {
-  it('the owner said yes to 14 groups on 24 December 2026, and has not answered about the last one', () => {
+  it('the owner said yes to 14 groups on 24 December 2026, to one of them with another step the day after, and has not answered about the last one', () => {
     // Whoever writes down another yes, or takes one back, changes this line with it.
-    assert.deepEqual([...new Set(APPROVALS.map(({ on }) => on))], ['2026-12-24']);
+    assert.deepEqual(APPROVALS.filter(({ on }) => on !== '2026-12-24').map(({ group, on }) => [group, on]), [['bookings', '2026-12-25']]); // a suggested meeting place goes
     assert.deepEqual(APPROVALS.map(({ group }) => group).sort(), PROPOSAL_GROUPS.map(({ id }) => id).filter(id => id !== 'returning').sort());
     assert.deepEqual(readApprovals(asFound), APPROVALS, 'and the script reads the same from the file');
     const { approved, problems } = approvedProposals(TABLE_PROPOSALS);
