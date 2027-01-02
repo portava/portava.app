@@ -83,7 +83,7 @@
 
 ### Icon-only entry points that route into the above
 
-`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:830`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
+`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:273`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:830`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
 
 Two non-share uses: `PostOwnerMenu.tsx:255` (a *sharing-permission toggle*, not a share action) and `app/gems/share-icon-preview.tsx` (dev-only preview route).
 
@@ -117,7 +117,7 @@ interface Props {
 ```
 
 - **Entity types handled:** exactly one — `post`. `postId` is a required scalar prop and `getPostById` is called unconditionally on open.
-- **Call sites:** 2 — `PostEngagementBar.tsx:294`, `media/WatchItemOverlay.tsx:465`.
+- **Call sites:** 2 — `PostEngagementBar.tsx:312`, `media/WatchItemOverlay.tsx:465`.
 - **On send:** three real paths.
   - *Share Post* → native `Share.share`, then `onShareSuccess('external')`.
   - *Copy Link* → `Clipboard.setStringAsync`, then `onShareSuccess('copy_link')`.

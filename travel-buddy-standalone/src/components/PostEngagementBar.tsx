@@ -22,6 +22,7 @@ import {
   type ReactionCount,
   type ReactionsResult,
 } from '../services/postEngagement.ts';
+import { currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { CommentsSheet } from './CommentsSheet.tsx';
 import { ShareSheet, type ShareTarget } from './ShareSheet.tsx';
@@ -178,11 +179,13 @@ export function PostEngagementBar({
   /** Draws `optimistic` at once and sends the change after every earlier one has been answered. */
   const changeReaction = useCallback((optimistic: ReactionState, send: () => Promise<ReactionsResult | null>, failed: string) => {
     const turn = ++reactionTurn.current;
+    const viewer = currentDiscoveryScope().viewer;
     drawReactions(optimistic);
     const run = async () => {
-      if (!barAlive.current) return; // the bar is gone: nothing more is sent for it
       let result: ReactionsResult | null = null;
-      try { result = await send(); } catch { result = null; }
+      // Sent also when the bar is gone: a reaction that was taken back must not stay because the page was left.
+      // Never for another account: the request would carry whoever is signed in by then.
+      if (currentDiscoveryScope().viewer === viewer) { try { result = await send(); } catch { result = null; } }
       if (!barAlive.current) return;
       if (result) confirmedReactions.current = { reactions: result.reactions, myReaction: result.myReaction };
       // A later choice is on screen and on its way: its own answer settles it.

@@ -73,6 +73,7 @@ jest.mock('../../context/SessionContext.tsx', () => ({
 }));
 
 import { PostEngagementBar } from '../PostEngagementBar.tsx';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 
 type Answer = { reactions: Array<{ emoji: string; count: number }>; myReaction: string | null; total: number } | null;
 const state = (mine: string | null, counts: Record<string, number>): Answer => ({
@@ -199,6 +200,33 @@ describe('PostEngagementBar — one emoji reaction, the latest choice', () => {
     expect(mine()).toBe('❤️');
     expect(counts()).toEqual({ '❤️': 1 });
     expect(said.mock.calls.map(([title]) => title)).toEqual(['Could not save your reaction']);
+  });
+
+  // Review of the join, 2027-01-02: a choice that waited for its turn was dropped with the page, so the server kept the reaction.
+  it('a reaction taken back just before the page is left is still taken back on the server', async () => {
+    const chosen = open();
+    mockReact.mockReturnValueOnce(chosen.promise);
+    mockRemove.mockResolvedValue(state(null, {}));
+    const { view } = await mount();
+    await choose('❤️');
+    await takeBack();
+    await act(async () => { view.unmount(); });
+    await act(async () => { chosen.answer(state('❤️', { '❤️': 1 })); });
+    expect(mockRemove.mock.calls).toEqual([['p1']]);
+    expect(said).not.toHaveBeenCalled();
+  });
+
+  it('a waiting choice is never sent for another account', async () => {
+    const chosen = open();
+    mockReact.mockReturnValueOnce(chosen.promise);
+    setDiscoveryViewerFromSession('ana');
+    const { view } = await mount();
+    await choose('❤️');
+    await choose('🔥');
+    await act(async () => { view.unmount(); });
+    setDiscoveryViewerFromSession('ben');
+    await act(async () => { chosen.answer(state('❤️', { '❤️': 1 })); });
+    expect(mockReact.mock.calls).toEqual([['p1', '❤️']]);
   });
 
   it('an answer for a bar that is gone changes nothing and says nothing', async () => {
