@@ -35,6 +35,7 @@ export interface ResumableTransport {
     part: unknown,
     contentType: string,
     onSent?: (bytes: number) => void, /** census-media §37.8: the slot this part belongs to (slotOwnerKey), so a staged copy can be attributed and swept. */ owner?: string,
+    renewed?: boolean,
   ): Promise<{ status: number; retryAfter: string | null }>; /** MD284 — OPTIONAL: every part handed over AT ONCE (see PutPartsFn at the end of this file). */ putParts?: PutPartsFn;
 }
 
@@ -135,6 +136,7 @@ export async function uploadSlotResumable(
   const base = sessionOpts?.path ?? sessionPath(slot);
   const callBody = sessionOpts ? sessionOpts.body : {};
   let resumedFromBytes: number | null = null;
+  let renewed = false;
 
   for (let round = 1; round <= MAX_SESSION_ROUNDS; round++) {
     // ── 1. The session: what landed, and signed URLs for what did not ──────
@@ -189,7 +191,7 @@ export async function uploadSlotResumable(
       let needFreshUrls = false;
       let pending: SessionPart[] = session.missing;
       if (transport.putParts && pending.length > 1) {
-        const batch = await putAllAtOnce(transport.putParts, session, pending, file, contentType, sent, onProgress, slotOwnerKey(slot.postId, slot.mediaId));
+        const batch = await putAllAtOnce(transport.putParts, session, pending, file, contentType, sent, onProgress, slotOwnerKey(slot.postId, slot.mediaId), renewed);
         if (batch.kind === 'fail') return { ok: false, retryable: false, reason: batch.reason };
         sent = batch.sent;
         onProgress?.(Math.min(1, sent / session.totalBytes));
@@ -205,7 +207,7 @@ export async function uploadSlotResumable(
         const body = file.slice(start, start + part.size);
         const put = await withRetry<true>(async () => {
           const r = await transport.putPart(part.uploadUrl, body, contentType, (bytes) =>
-            onProgress?.(Math.min(1, (sent + Math.min(bytes, part.size)) / session.totalBytes)), slotOwnerKey(slot.postId, slot.mediaId),
+            onProgress?.(Math.min(1, (sent + Math.min(bytes, part.size)) / session.totalBytes)), slotOwnerKey(slot.postId, slot.mediaId), renewed,
           );
           const c = classifyStatus(r.status, r.retryAfter);
           if (c.kind === 'ok') return { kind: 'done', value: true };
@@ -225,6 +227,7 @@ export async function uploadSlotResumable(
         sent += part.size;
         onProgress?.(Math.min(1, sent / session.totalBytes));
       }
+      renewed = needFreshUrls;
       if (needFreshUrls) continue;
     }
 
@@ -281,6 +284,8 @@ export type PutPartsFn = (
   onSent?: (position: number, bytes: number) => void,
   /** census-media §37.8: the slot every part belongs to (slotOwnerKey). */
   owner?: string,
+  /** Previous signed PUT was refused. An assembly 409 alone is not a renewal. */
+  renewed?: boolean,
 ) => Promise<PartOutcome[]>;
 
 type BatchResult =
@@ -296,6 +301,7 @@ async function putAllAtOnce(
   sentBefore: number,
   onProgress?: (fraction: number) => void,
   owner?: string,
+  renewed?: boolean,
 ): Promise<BatchResult> {
   const inFlight = new Array<number>(parts.length).fill(0);
   const report = () => onProgress?.(Math.min(1, (sentBefore + inFlight.reduce((a, b) => a + b, 0)) / session.totalBytes));
@@ -314,6 +320,7 @@ async function putAllAtOnce(
         report();
       },
       owner,
+      renewed,
     );
   } catch (err) {
     outcomes = parts.map(() => ({ error: err instanceof Error ? err.message : 'batch dispatch failed' }));

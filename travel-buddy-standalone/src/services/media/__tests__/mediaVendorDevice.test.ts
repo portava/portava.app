@@ -234,6 +234,7 @@ describe('MD284 — putPartsInBackground STARTS every task before awaiting any',
     g.fs.createUploadTask = (url, uri, options) => ({
       async uploadAsync() {
         assert.equal(options.sessionType, g.fs.sessionBackground);
+        assert.equal(options.renewed, uploads.length >= indices.length);
         const body = Uint8Array.from(Buffer.from(g.files.get(uri)!, 'base64'));
         uploads.push(url);
         staged.push(body);
