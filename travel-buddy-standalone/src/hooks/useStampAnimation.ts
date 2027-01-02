@@ -1,18 +1,15 @@
 /**
  * useStampAnimation — local button-level animation for the stamp interaction.
  *
- * Since Task #3048, the full stamp choreography (traveling seal, shadow, haptic
- * at impact) is handled by StampAnimationContext at the screen level. This hook
- * provides only the complementary LOCAL feedback:
+ * The button's own answer to a press, on the button:
  *
  *   - Button press: scales to ~92% → springs back (tactile feel on press-down)
  *   - Count label: spring-pops on stamp-in, deflates on stamp-out
  *
- * Both are purely visual embellishments — they do not duplicate the haptic or
- * the screen-level ink-stamp travel animation.
- *
- * Kept as a standalone hook so StampButton stays simple and the two concerns
- * (local press bounce vs. screen-level travel) remain independent.
+ * Both are purely visual. The haptic is stampHaptic (lib/stampFeedback), and
+ * the mark an item may draw inside itself is StampImpression. The stamp that
+ * travelled across the window (Task #3048, StampAnimationContext) is used by
+ * no surface since 2027-01-02 (audit A0).
  */
 import { useCallback } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';

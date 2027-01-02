@@ -8,9 +8,9 @@
  * StampButton drew `visualCount > 0`, so the unread count looked like zero.
  * Pinned here:
  *
- *   1. StampButton draws an unread count as the "—" mark, and a tap (the
- *      card-local burst path, and the screen-level stamp's impact) keeps
- *      drawing it until the server answers;
+ *   1. StampButton draws an unread count as the "—" mark, and a tap (with
+ *      and without a card that draws its own mark) keeps drawing it until the
+ *      server answers;
  *   2. useStamp's optimistic step keeps an unread count unread;
  *   3. a successful toggle takes the server's measured count;
  *   4. a refused toggle rolls back to unread, never to a number;
@@ -31,27 +31,6 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('../../../hooks/useStampAnimation', () => ({
   useStampAnimation: () => ({ buttonStyle: {}, countStyle: {}, playStamp: () => {}, playUnstamp: () => {} }),
 }));
-// jest's host View gives every instance a no-op measure(), so the press never
-// reached triggerStamp. StampButton's own Views answer measure() here, as on a
-// device; every other export is react-native's own (requireActual).
-jest.mock('react-native', () => {
-  const RN = jest.requireActual('react-native');
-  const React = jest.requireActual('react');
-  const MeasuredView = React.forwardRef((props: object, ref: unknown) => {
-    React.useImperativeHandle(ref, () => ({ measure: (cb: (...a: number[]) => void) => cb(0, 0, 20, 20, 100, 100) }));
-    return React.createElement(RN.View, props);
-  });
-  return new Proxy(RN, { get: (t: Record<string, unknown>, k: string) => (k === 'View' ? MeasuredView : t[k]) });
-});
-type StampArgs = { onImpact: () => void; onComplete: () => void };
-let mockLastTrigger: StampArgs | null = null;
-// NOTE: intentionally exhaustive — the provider module pulls in reanimated and
-// haptics; the screen-level stamp is captured so a test can play its impact
-// and end by hand.
-jest.mock('../../../context/StampAnimationContext', () => ({
-  useStampAnimationContext: () => ({ triggerStamp: (a: StampArgs) => { mockLastTrigger = a; }, isAnimating: false }),
-}));
-
 const mockStamp = jest.fn();
 const mockUnstamp = jest.fn();
 jest.mock('../../../services/stamps.ts', () => ({
@@ -84,18 +63,15 @@ describe('StampButton — an unread count', () => {
     expect(r.getByText('41')).toBeTruthy();
   });
 
-  it('the screen-level stamp keeps the mark at impact; the end draws the measured count', async () => {
+  it('a button with no card behind it keeps the mark too, and then draws the measured count', async () => {
     let resolve!: (v: unknown) => void;
     mockStamp.mockReturnValue(new Promise((r) => { resolve = r; }));
-    mockLastTrigger = null;
     const r = await render(<StampButton entityType="media" entityId="m1" initialCount={null} initialIsStamped={false} />);
     await act(async () => { fireEvent.press(r.getByRole('button')); });
-    expect(mockLastTrigger).not.toBeNull();
-    await act(async () => { mockLastTrigger!.onImpact(); });
+    expect(r.getByRole('button').props.accessibilityState).toMatchObject({ selected: true });
     expect(r.getByText(UNREAD_COUNT_MARK)).toBeTruthy();
     expect(r.queryByText('1')).toBeNull();
     await act(async () => { resolve({ ok: true, data: { isStamped: true, count: 41 } }); });
-    await act(async () => { mockLastTrigger!.onComplete(); });
     expect(r.getByText('41')).toBeTruthy();
   });
 

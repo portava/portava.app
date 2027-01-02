@@ -1,45 +1,49 @@
 /**
  * useWatchStamp — single shared stamp controller for a Watch/Roam feed cell.
  *
- * Bug fix (2026-07-28): the stamp icon in the right rail and the
- * double-tap-on-content gesture used to each own separate pieces of stamp
- * state (or none at all), so they could never agree on a single source of
- * truth and the rail button's press handler could be starved by the
- * full-screen gesture layer. This hook is now instantiated ONCE per cell
- * (in WatchFeedList's CellWrapper) and its `handleStampPress` /
- * `triggerAt(launchX, launchY)` entry points are shared by:
- *   - the rail's StampIcon button (press → measures its own position)
- *   - the double-tap gesture on the content (already has tap coordinates)
+ * Instantiated ONCE per cell (in WatchFeedList's CellWrapper). Its two entry
+ * points share one optimistic `useStamp`, so the rail and the gesture can
+ * never disagree about whether the video is stamped:
  *
- * Both entry points funnel into the same optimistic `useStamp` toggle and
- * the same screen-level `StampAnimationContext`, so count/isStamped state
- * always stays in sync regardless of which gesture triggered it.
+ *   - `handleStampPress` — the rail's stamp button. It toggles: a press on a
+ *     stamped video removes the stamp, quietly.
+ *   - `addFromDoubleTap` — the double tap on the content. It only ever ADDS,
+ *     and says what it did so the cell shows a cue for an add it started and
+ *     for nothing else.
+ *
+ * What changed on 2027-01-02 (audit A0)
+ * ──────────────────────────────────────
+ * Both entry points used to funnel into one toggle and launch a stamp that
+ * flew to the middle of the window, and the fill and count waited for its
+ * "impact". So a double tap on a video that was already stamped REMOVED the
+ * stamp while the cell showed "Stamped"; the stamp landed in the middle of the
+ * window wherever the finger had been; and a refused request was still drawn
+ * as stamped at impact. Now the fill and the count are the controller's
+ * optimistic state, drawn at once, and the only mark is the cell's own
+ * (StampItBurst), at the touch point.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import type { View } from 'react-native';
-import { Dimensions } from 'react-native';
-import { useStamp } from './useStamp.ts';
+import { useStamp, type StampAddOutcome } from './useStamp.ts';
 import { useStampAnimation } from './useStampAnimation.ts';
-import { useStampAnimationContext } from '../context/StampAnimationContext.tsx';
-import type { MediaFeedItem } from '../types/media.ts'; import { stepCount } from '../lib/unreadCount.ts';
+import { stampHaptic } from '../lib/stampFeedback.ts';
+import type { MediaFeedItem } from '../types/media.ts';
 
 export interface UseWatchStampReturn {
-  /** Ref to attach to the rail's stamp-icon wrapper View (used for measure()). */
+  /** Ref to attach to the rail's stamp-icon wrapper View. */
   stampGroupRef: React.RefObject<View | null>;
   visualIsStamped: boolean;
   visualCount: number | null; // null = unread (census-media §47), drawn as the mark
   stampLoading: boolean;
-  isAnimating: boolean;
   buttonStyle: unknown;
-  /** Press handler for the rail's stamp button — measures its own position. */
+  /** Press handler for the rail's stamp button: toggles. */
   handleStampPress: () => void;
-  /** Fire the same stamp toggle + animation, launching from explicit screen
-   *  coordinates — used by the double-tap-on-content gesture. */
-  triggerAt: (launchX: number, launchY: number) => void;
+  /** The double tap on the content: adds, never removes. */
+  addFromDoubleTap: () => StampAddOutcome;
 }
 
 export function useWatchStamp(item: MediaFeedItem): UseWatchStampReturn {
-  const { count: apiCount, isStamped: apiIsStamped, isLoading: stampLoading, toggle: toggleStamp } = useStamp({
+  const { count, isStamped, isLoading: stampLoading, toggle, add } = useStamp({
     entityType: 'media',
     entityId: item.id,
     initialCount: item.stampCount ?? item.likeCount, // null stays null: an unread count is not 0
@@ -47,133 +51,33 @@ export function useWatchStamp(item: MediaFeedItem): UseWatchStampReturn {
   });
 
   const { buttonStyle, playStamp, playUnstamp } = useStampAnimation();
-  const { triggerStamp, isAnimating, cancelStamp } = useStampAnimationContext();
-
-  const [visualIsStamped, setVisualIsStamped] = useState(
-    item.isStampedByViewer ?? item.likedByMe ?? false,
-  );
-  const [visualCount, setVisualCount] = useState<number | null>(item.stampCount ?? item.likeCount);
-
-  const apiStateRef = useRef({ isStamped: apiIsStamped, count: apiCount });
-  /** Resolved value of the toggle() call currently/most-recently in flight — see fireStampAt. */
-  const latestToggleResultRef = useRef({ isStamped: apiIsStamped, count: apiCount });
-  const animatingRef = useRef(false);
   const stampGroupRef = useRef<View | null>(null);
+  // Two presses in one frame are one intent (see StampButton).
+  const pressing = useRef(false);
 
-  // Release the shared singleton lock instantly if THIS cell is unmounted
-  // (FlatList recycling during a fast Watch-feed scroll) while it still owns
-  // an in-flight animation — otherwise every stamp button in the app stayed
-  // dead until the 2.5s watchdog in StampAnimationContext fired.
-  useEffect(() => {
-    return () => {
-      if (animatingRef.current) {
-        animatingRef.current = false;
-        cancelStamp();
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    apiStateRef.current = { isStamped: apiIsStamped, count: apiCount };
-  }, [apiIsStamped, apiCount]);
-
-  const prevApiIsStamped = useRef(apiIsStamped);
-  const prevApiCount = useRef(apiCount);
-  useEffect(() => {
-    if (
-      (apiIsStamped !== prevApiIsStamped.current || apiCount !== prevApiCount.current) &&
-      !animatingRef.current
-    ) {
-      setVisualIsStamped(apiIsStamped);
-      setVisualCount(apiCount);
-    }
-    prevApiIsStamped.current = apiIsStamped;
-    prevApiCount.current = apiCount;
-  }, [apiIsStamped, apiCount]);
-
-  /** Core: toggle + launch the traveling-stamp animation from a launch point. */
-  const fireStampAt = useCallback(
-    (launchX: number, launchY: number) => {
-      if (stampLoading || animatingRef.current || isAnimating) return;
-
-      const wasStamped = visualIsStamped;
-      const nextStamped = !wasStamped;
-
-      nextStamped ? playStamp() : playUnstamp();
-
-      // Fix: the animation's onComplete used to read a ref that mirrored
-      // apiIsStamped/apiCount via a useEffect. If the toggle's network
-      // round-trip hadn't resolved yet by the time onComplete fired (~1.1s
-      // after press), that ref still held the STALE pre-toggle value, so
-      // onComplete would silently revert the fill back to hollow right after
-      // the animation even though the stamp had actually succeeded (or was
-      // still in flight). Fixed by finalizing visual state only once BOTH the
-      // animation has finished AND the toggle() call has resolved —
-      // whichever happens later — using the toggle promise's own resolved
-      // value directly, never a possibly-stale mirror ref.
-      let animDone = false;
-      let toggleResult: { isStamped: boolean; count: number | null } | null = null;
-      const finalizeIfReady = () => {
-        if (!animDone || !toggleResult) return;
-        setVisualIsStamped(toggleResult.isStamped);
-        setVisualCount(toggleResult.count);
-      };
-
-      void toggleStamp().then((result) => {
-        latestToggleResultRef.current = result;
-        toggleResult = result;
-        finalizeIfReady();
-      });
-
-      animatingRef.current = true;
-      const { height: H } = Dimensions.get('window');
-      const { width: W } = Dimensions.get('window');
-
-      triggerStamp({
-        launchX,
-        launchY,
-        contentX: W / 2,
-        contentY: H / 2,
-        theme: 'Default',
-        onImpact: () => {
-          setVisualIsStamped(nextStamped);
-          setVisualCount((prev) => stepCount(prev, nextStamped));
-        },
-        onComplete: () => {
-          animatingRef.current = false;
-          animDone = true;
-          finalizeIfReady();
-        },
-      });
-    },
-    [stampLoading, isAnimating, visualIsStamped, playStamp, playUnstamp, toggleStamp, triggerStamp],
-  );
-
-  /** Rail button entry point — measures its own screen position as the launch point. */
   const handleStampPress = useCallback(() => {
-    if (stampLoading || animatingRef.current || isAnimating) return;
-    stampGroupRef.current?.measure((_x, _y, width, height, pageX, pageY) => {
-      fireStampAt(pageX + width / 2, pageY + height / 2);
-    });
-  }, [stampLoading, isAnimating, fireStampAt]);
+    if (stampLoading || pressing.current) return;
+    pressing.current = true;
+    const adding = !isStamped;
+    adding ? playStamp() : playUnstamp();
+    void toggle().finally(() => { pressing.current = false; });
+    // The rail answers in place: bounce, fill, count and one haptic. A removal is quiet.
+    if (adding) stampHaptic();
+  }, [stampLoading, isStamped, toggle, playStamp, playUnstamp]);
 
-  /** Double-tap-on-content entry point — launch point is the tap coordinates. */
-  const triggerAt = useCallback(
-    (launchX: number, launchY: number) => {
-      fireStampAt(launchX, launchY);
-    },
-    [fireStampAt],
-  );
+  const addFromDoubleTap = useCallback((): StampAddOutcome => {
+    const outcome = add();
+    if (outcome === 'added') playStamp();
+    return outcome;
+  }, [add, playStamp]);
 
   return {
     stampGroupRef,
-    visualIsStamped,
-    visualCount,
+    visualIsStamped: isStamped,
+    visualCount: count,
     stampLoading,
-    isAnimating,
     buttonStyle,
     handleStampPress,
-    triggerAt,
+    addFromDoubleTap,
   };
 }

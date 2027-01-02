@@ -205,15 +205,23 @@ const CellWrapper = React.memo(function CellWrapper({
 
   // ── Double-tap → Stamp ───────────────────────────────────────────────────
 
-  // Bug fix (2026-07-28): double-tap used to only fire a heart-burst visual
-  // and had no effect on stamp state. Per the Universal Stamp spec,
-  // double-tapping anywhere on the content must trigger the full stamp
-  // animation launched FROM the tap coordinates, sharing state with the
-  // rail's stamp button via `stamp` (useWatchStamp).
+  // A double tap on the content ADDS a stamp and lands the cell's one mark
+  // where the finger was. `x`/`y` are in the gesture layer's own coordinates,
+  // and that layer and StampItBurst both fill this cell, so they are the
+  // mark's coordinates too. Nothing is measured and nothing leaves the cell.
+  //
+  // Until 2027-01-02 this showed the "Stamped" ticket in the middle of the
+  // cell on EVERY double tap and then toggled: on a video that was already
+  // stamped it removed the stamp while saying "Stamped", and a second stamp
+  // flew to the middle of the window.
   const handleDoubleTapStamp = useCallback(
     (x: number, y: number) => {
-      stampBurstRef.current?.trigger();
-      stamp.triggerAt(x, y);
+      const outcome = stamp.addFromDoubleTap();
+      // A removal is still on its way to the server: no positive cue.
+      if (outcome === 'busy') return;
+      // 'already': the mark confirms the stamp that is there, without a haptic
+      // and without a request. 'added': the one cue of this add.
+      stampBurstRef.current?.trigger({ x, y }, { haptic: outcome === 'added' });
     },
     [stamp],
   );
@@ -256,7 +264,7 @@ const CellWrapper = React.memo(function CellWrapper({
     .numberOfTaps(2)
     .maxDuration(250)
     .runOnJS(true)
-    .onEnd((e) => { handleDoubleTapStamp(e.absoluteX, e.absoluteY); });
+    .onEnd((e) => { handleDoubleTapStamp(e.x, e.y); });
 
   function toggleVideo() {
     if (!isActive) return;

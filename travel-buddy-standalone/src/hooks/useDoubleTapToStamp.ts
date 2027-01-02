@@ -7,21 +7,41 @@
  *  - Two taps within the window fire `onDoubleTap` instead, and the single
  *    tap's action (e.g. navigation) is suppressed entirely.
  *
+ * `onDoubleTap` is given where the second tap was (TapPoint), so the stamp's
+ * mark can land at the finger. A press without a position — a keyboard or a
+ * screen-reader activation — gives none, and the mark lands in place.
+ *
+ * A card that is recycled or unmounted with a single tap still pending never
+ * fires it: the timer is cleared with the card.
+ *
  * This intentionally does NOT use a gesture-handler TapGestureHandler
  * because the surface already has a `Pressable` driving navigation +
  * press-opacity feedback; adding a GestureDetector on top of that Pressable
  * causes the two gesture systems to fight over the same touch stream. Plain
  * timestamp-based tap counting composes cleanly with the existing Pressable.
  */
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import type { GestureResponderEvent } from 'react-native';
+import type { TapPoint } from '../lib/stampImpressionPlacement.ts';
 
 const DOUBLE_TAP_WINDOW_MS = 260;
 
-export function useDoubleTapToStamp(onSingleTap: () => void, onDoubleTap: () => void) {
+function tapOf(event?: GestureResponderEvent | null): TapPoint | undefined {
+  const e = event?.nativeEvent;
+  if (!e || typeof e.pageX !== 'number' || typeof e.pageY !== 'number') return undefined;
+  return { pageX: e.pageX, pageY: e.pageY, locationX: e.locationX, locationY: e.locationY };
+}
+
+export function useDoubleTapToStamp(onSingleTap: () => void, onDoubleTap: (tap?: TapPoint) => void) {
   const lastTapAtRef = useRef(0);
   const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handlePress = useCallback(() => {
+  useEffect(() => () => {
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = null;
+  }, []);
+
+  const handlePress = useCallback((event?: GestureResponderEvent | null) => {
     const now = Date.now();
     const sinceLastTap = now - lastTapAtRef.current;
 
@@ -33,7 +53,7 @@ export function useDoubleTapToStamp(onSingleTap: () => void, onDoubleTap: () => 
         pendingTimerRef.current = null;
       }
       lastTapAtRef.current = 0;
-      onDoubleTap();
+      onDoubleTap(tapOf(event));
       return;
     }
 
