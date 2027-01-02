@@ -1,0 +1,17 @@
+{
+  "status": "unapproved, and outside the 144-file approval and its qualification",
+  "files": [
+    {
+      "migration": "4508_notification_shared_allowance.sql",
+      "sha256": "51bfa318854013b6c8ae44e709c689085f639aee2cbe058763a064f81ad8b00c",
+      "rollback_file": "2027-01-02-4508-notification-shared-allowance-rollback.sql",
+      "rollback_sha256": "97b9216b638567477e704d1241624172e1f575ca93ea90718685a716f2ff8adc"
+    },
+    {
+      "migration": "4509_retention_task_report.sql",
+      "sha256": "9ad004ed586572783d7cffca2ec80a340236cd058680e8979e99312013d15fdc",
+      "rollback_file": "2027-01-02-4509-retention-task-report-rollback.sql",
+      "rollback_sha256": "875b4cce9830a1076a744c6097d643e2957b777a0b17e2cd82724890996856fd"
+    }
+  ]
+}

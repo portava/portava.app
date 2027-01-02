@@ -6,7 +6,7 @@ import { pr827Root } from '../db/replayHistory.js';
  *
  * The interruption suite compares this list with the live schema. A new column has
  * to be collected (accountFiles.ts) or get a reason, after reading what writes it.
- * The writers were read on 18 December 2026, except where the reason says so. */
+ * The writers were read on 18 December 2026, those of notification_allowance_* on 2 January 2027, except where the reason says so. */
 const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
   ['a key, a hash or the number of a record, never a file', `
     compass_cache_invalidations.affected_keys trip_reservation_events.changed_keys
@@ -19,7 +19,7 @@ const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
     layover_recommendations.rec_key layover_route_subjects.route_ref media_caption_asr_consents.caption_revision_key
     media_caption_asr_consents.job_revision_key media_caption_manifests.revision_key media_caption_translation_consents.caption_revision_key
     media_caption_translation_consents.job_revision_key media_dedup_groups.bucket_key media_derivative_jobs.revision_key
-    media_image_understanding_artifacts.artifact_key memory_command_receipts.idempotency_key messages.content_ref messages.idempotency_key
+    media_image_understanding_artifacts.artifact_key memory_command_receipts.idempotency_key messages.content_ref messages.idempotency_key notification_allowance_assignments.trial_key notification_allowance_units.delivery_key notification_allowance_units.trial_key
     passport_travel_dna_prefs.dimension_key postcard_shell_receipts.request_key rab_action_receipts.action_key ranking_config_audit_log.config_key
     ranking_debug_samples.explanation_key rent_buddy_applications.id_verification_ref rent_buddy_bookings.rab_open_key
     rent_buddy_earnings_entries.external_ref rent_buddy_earnings_entries.idempotency_key rent_buddy_earnings_entries.transaction_key

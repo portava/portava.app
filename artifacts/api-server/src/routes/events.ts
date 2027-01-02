@@ -2752,7 +2752,7 @@ router.patch("/events/:id", async (req, res) => {
       return;
     }
     const seenAt = visTo === null ? {} : { updatedAt: (current as any).updated_at }, unmoved = opened ? await moveDraft(sc, id, storedCircle, circle.circleId, { from: visFrom, ...seenAt }, visTo) : null; if (unmoved) { sendError(res, unmoved.code, unmoved.message); return; } const stateWrite = await writeEventState(sc, id, (current as any).state, b.state as EventState);
-    if (!stateWrite.ok) { if (opened) await moveDraft(sc, id, circle.circleId, storedCircle, visTo === null ? null : { from: visTo, ...seenAt }, visTo === null ? null : visFrom); sendError(res, stateWrite.code, stateWrite.message); return; }
+    if (!stateWrite.ok) { if (opened) await moveDraft(sc, id, circle.circleId, storedCircle, visTo === null ? null : { from: visTo, ...seenAt }, visTo === null ? null : visFrom); sendError(res, stateWrite.code, stateWrite.message); return; } if (b.state === "archived") await logEventActivity(sc, id, user.id, "archived", { from_state: stateWrite.from }); // as POST /archive does
   }
 
   const KEY_FIELDS = ["starts_at", "ends_at", "location_name", "age_min", "trust_score_min", "verified_only"] as const;
@@ -2919,7 +2919,7 @@ router.delete("/events/:id", async (req, res) => {
   // returned {ok:true} while the event stayed open.
   if (priorState === "cancelled") { res.json({ ok: true }); return; }
   const delWrite = await writeEventState(sc, id, priorState, "cancelled");
-  if (!delWrite.ok) { sendError(res, delWrite.code, delWrite.message); return; }
+  if (!delWrite.ok) { sendError(res, delWrite.code, delWrite.message); return; } await logEventActivity(sc, id, user.id, "cancelled", { reason: null }); // as POST /cancel does: after archiving, this entry is all that says the event was called off
 
   // Trust: the host broke a published commitment (rule + provenance in
   // TrustEventService; keyed on the event id, so this and POST /cancel cannot
@@ -5300,7 +5300,7 @@ router.post("/events/:id/archive", async (req, res) => {
   if ((archEv as any).state === "archived") { res.json({ ok: true, eventId: id, state: "archived" }); return; } const archHold = await refuseHostWriteUnderModeration(sc, id, { visibility: false, stateFrom: (archEv as any).state }); if (!archHold.ok) { sendError(res, archHold.code, archHold.message); return; } // a moderator's cancel holds until restored: archiving it made the cancel irreversible (wave 5)
   const archiveWrite = await writeEventState(sc, id, (archEv as any).state, "archived");
   if (!archiveWrite.ok) { sendError(res, archiveWrite.code, archiveWrite.message); return; }
-  await logEventActivity(sc, id, user.id, "archived", {});
+  await logEventActivity(sc, id, user.id, "archived", { from_state: archiveWrite.from }); // what it was: an archived event that was called off looks like one that took place
 
   res.json({ ok: true, eventId: id, state: "archived" });
 });

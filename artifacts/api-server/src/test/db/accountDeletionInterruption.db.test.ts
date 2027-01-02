@@ -909,7 +909,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       'post_media.postcard_media_source_retired': 'raises only outside read committed', 'media_image_understanding_consents.media_image_understanding_consent_invalidation': 'raises only on update',
       'memory_corrections.memory_corrections_erasure_only': 'allows the cascade of a deleted memory or account',
       'rent_buddy_packages.rab_protect_studio_package': 'every edition is also a listed rent_a_buddy hold', 'safe_return_sessions.layover_safe_return_timer_guard': 'clients only on delete',
-      'trip_reservation_events.trip_reservation_events_no_delete': 'allows it once its reservation is gone',
+      'trip_reservation_events.trip_reservation_events_no_delete': 'allows it once its reservation is gone', 'notification_allowance_assignments.notification_allowance_assignments_keep': 'allows it once the account is gone',
     };
     const keys = raising.map(row => String(row.key));
     assert.deepEqual(keys.filter(key => !(key in reviewed)), [], 'a new raising delete trigger needs a hold or a reason');

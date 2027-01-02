@@ -701,7 +701,7 @@ const REACHES: Readonly<Record<string, string>> = {
   "POST /threads/:threadId/telegraph/suggestions/:suggestionId/create-meetup": "a new meetup from an idea",
   "POST /threads/:threadId/telegraph/suggestions/:suggestionId/start-poll": "a new poll from an idea",
   "GET /trips/:tripId/passport-projection": "countries, cities and stamps of the trip; the meeting points are not shown",
-  "GET /admin/compass/dashboard": "how many people per city; names nobody",
+  "GET /admin/compass/dashboard": "how many people per city; names nobody", "GET /admin/ranking/retention": "counts of people per arm of a trial; names nobody and no place",
   "POST /compass/live/start": "the caller's own city, for ideas",
   "POST /compass/live/check": "the caller's own city, for ideas",
   "GET /discovery": "the caller's own city, for ideas",

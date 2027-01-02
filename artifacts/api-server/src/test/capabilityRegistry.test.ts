@@ -230,6 +230,8 @@ describe("v2 migration checks on the service client", () => {
     ['4469', ['rpc/friend_request_decide']],
     ['4472', ['rpc/rab_set_public_rating']],
     ['4492', ['rpc/rab_decide_booking_change','rpc/rab_raise_booking_change']],
+    ['4508', ['rpc/notification_allowance_reserve','rpc/notification_allowance_settle','rpc/notification_allowance_prune','rpc/notification_allowance_trial_report']],
+    ['4509', ['rpc/retention_task_report']],
     ['4461', ['rpc/assign_event_menu_community','event_menu_community_assignments?select=command_id']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],

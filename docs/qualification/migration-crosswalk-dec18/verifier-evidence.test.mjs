@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { controlProblems, feeRuleProblem, followupControls, followupProblems, unexpectedStops } from './verifier-evidence.mjs';
 import { listMigrationFiles } from '../../../scripts/src/apply-migrations.ts';
+import { heldNames } from './unqualified-inventory.mjs';
 import { FOLLOWUPS } from './trees.mjs';
 
 test('newly applied files must be recognized even when other findings block release', () => {
@@ -48,8 +49,10 @@ test('a replay may end only with the trial fee rule off, or without it where 407
   assert.match(feeRuleProblem([{ enabled: false }], false), /4079 did not run, and feature_flags has 1 rows/);
 });
 
-test('every file that follows both histories has a control, and only its own stop satisfies it', () => {
-  assert.deepEqual([...followupControls.keys()], listMigrationFiles().filter((f) => f >= FOLLOWUPS).map((f) => f.slice(0, 4)));
+test('every qualified file that follows both histories has a control, and only its own stop satisfies it', () => {
+  const stopped = heldNames.map((file) => `STOP | receipt for a file in neither tree | ${file}`);
+  assert.deepEqual(unexpectedStops(stopped.join('\n')), stopped, 'the receipt of an unqualified file is never expected');
+  assert.deepEqual([...followupControls.keys(), ...heldNames.map((f) => f.slice(0, 4))], listMigrationFiles().filter((f) => f >= FOLLOWUPS).map((f) => f.slice(0, 4)));
   const results = Object.fromEntries([...followupControls].map(([file, [expected]]) => [file, { noticed: [`STOP | ${expected} (${file})`], result: 'RESULT | STOP' }]));
   assert.deepEqual(followupProblems(results), []);
   results['4410'].noticed = ['STOP | history | not a recognised state'];

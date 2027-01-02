@@ -19,6 +19,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js";
+import { ALLOWANCE_MODES } from "../lib/notificationAllowance.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import adminRouter from "../routes/admin.js";
 
@@ -403,6 +404,13 @@ describe("PATCH /admin/feature-flags/:flag/metadata", () => {
       { metadata: { rollout: "p1" } },
     );
     assert.equal(status, 400);
+  });
+
+  it("refuses a mode the shared push allowance does not know, which would hold back every discretionary push", async () => {
+    const flag = "notification_shared_allowance_enabled";
+    setClients({ featureFlags: [{ flag, enabled: false, description: "d", metadata: null }] });
+    for (const metadata of [{ mode: "everybody" }, { policy_version: "x" }]) assert.equal((await req("PATCH", `/admin/feature-flags/${flag}/metadata`, { metadata })).status, 400);
+    for (const mode of ALLOWANCE_MODES) assert.equal((await req("PATCH", `/admin/feature-flags/${flag}/metadata`, { metadata: { mode } })).status, 200, mode);
   });
 
   it("accepts arbitrary metadata on an UNCONSTRAINED flag", async () => {

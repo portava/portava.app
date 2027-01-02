@@ -41,6 +41,7 @@
     "GET /admin/portava/posts",
     "GET /admin/price-baselines",
     "GET /admin/push-retry-health",
+    "GET /admin/ranking/allowance-trial",
     "GET /admin/ranking/config",
     "GET /admin/ranking/debug-samples",
     "GET /admin/ranking/fatigue-summary",

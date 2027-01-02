@@ -107,7 +107,7 @@
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService } from "../services/notifications/NotificationService.js"; import { pruneAllowance } from "./notificationAllowance.js";
 
 const logger = rootLogger.child({ scheduler: "notificationMaintenance" });
 
@@ -392,7 +392,7 @@ export async function runNotificationMaintenance(
       _status.lastExpiredDeleted = 0;
     }
   }
-
+  await pruneAllowance(db); // 4508: units of the shared allowance are kept 30 days, whether or not its switch is on
   return {
     ok: failures.length === 0,
     skipped: false,

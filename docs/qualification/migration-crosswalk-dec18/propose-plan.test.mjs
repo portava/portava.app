@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { heldNames } from './unqualified-inventory.mjs';
 import { HEADER, proposePlan, recordedRollback, STATUS } from './propose-plan.mjs';
 import { approvedPlan, before4485, qualificationPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
 
@@ -14,9 +15,10 @@ test('the proposal holds the order, the digests and the shapes of the files as t
   assert.deepEqual(files, [...files].sort());
 });
 
-test('the held proposal matches the approved and qualified order and covers every release file from 4407 on', () => {
+test('the held proposal matches the approved and qualified order and leaves out only the unqualified files from 4407 on', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
-  assert.deepEqual(files.filter((f) => f >= '4407'), later);
+  assert.deepEqual([...files.filter((f) => f >= '4407'), ...heldNames], later);
+  assert.throws(() => proposePlan([...files, ...heldNames]), /144 recorded rollback results for 146 pending files/);
   assert.equal(text.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', qualificationPlan);
   assert.equal(qualificationPlan, approvedPlan);
   const previous = before4485.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);

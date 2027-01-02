@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
+import { heldNames } from './unqualified-inventory.mjs';
 import { followupControls } from './verifier-evidence.mjs';
 import { proposePlan } from './propose-plan.mjs';
-import { before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
+import { approvedPlan, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0', plan = qualificationPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
@@ -116,10 +117,11 @@ test('retain the first reconciliation and refuse its receipts for the subsequent
   }
 });
 
-test('the qualification covers every release file from 4407 on, after the files of both earlier lists', () => {
+test('the qualification covers every release file from 4407 on except the unqualified ones, after the files of both earlier lists', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
   const current = qualificationPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
-  assert.deepEqual(current.filter((f) => f >= '4407'), later);
+  assert.deepEqual([...current.filter((f) => f >= '4407'), ...heldNames], later);
+  for (const plan of [approvedPlan, qualificationPlan]) for (const file of heldNames) assert.ok(!plan.includes(file), file);
   const proposed = readFileSync(new URL('dec27-plan-proposal.csv', import.meta.url), 'utf8').trimEnd().split('\n').slice(1).map(line => line.split(',')[2]);
   assert.deepEqual(current.slice(0, proposed.length), proposed);
   assert.deepEqual(proposePlan(current).trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)),

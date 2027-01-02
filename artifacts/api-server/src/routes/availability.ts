@@ -486,7 +486,7 @@ export async function sendAvailabilityNudges(
     title: "Availability update 📅",
     body: `${senderName} is free ${dateLabel} — are you?`,
     data: { screen: "availability", tripId, tripTitle },
-  });
+  }, { deliveryId: `${tripId}:${today}` }); // 4508: one nudge per person, trip and day, as availability_nudges has it
 }
 
 // ── PATCH /api/circles/:circleId/availability ────────────────────────────────

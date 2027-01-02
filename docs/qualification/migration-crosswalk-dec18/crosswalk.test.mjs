@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksumOf, listMigrationFiles, MIGRATIONS_DIR, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
+import { unqualified, heldNames } from './unqualified-inventory.mjs';
 import { localDatabase } from './local-database.mjs';
 import { readRollback, rollbackOf, WRITTEN_ORDERS } from './rollback-files.mjs';
 import { judge, knownFailures, LIST } from './suite-results.mjs';
@@ -182,6 +183,7 @@ test('the report says for every file from 4395 on what stops its rollback, and i
   const named = new Set([...section.matchAll(/\b(4\d{3}) to (4\d{3})\b/g)].flatMap(([, a, b]) => files.filter((f) => f >= a && f <= b)).concat(section.match(/\b4\d{3}\b/g)));
   assert.deepEqual(files.filter((f) => !named.has(f)), []);
   assert.match(section, /4484, 4481, 4479, 4478, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462/);
+  assert.match(section, /starts with 4509 and 4508, which are in no approved list/);
   // The two orders that the scripts themselves enforce: each older script asks for the newer one to be gone.
   for (const [older, newer] of [['4440', '4471'], ['4440', '4441'], ['4372', '4467']]) {
     assert.ok(readRollback(rollbackOf(older)).includes(`Roll back ${newer} before ${older}`), `${older} asks for ${newer}`);
@@ -195,11 +197,19 @@ test('every finding named by the list of known failures exists, and every entry 
   for (const k of knownFailures(LIST)) assert.ok(k.error?.length >= 10, `no error for ${k.key}`);
 });
 
-test('the target check pins every migration of this tree since the histories diverged', () => {
+test('the target check and the inventory of unqualified files pin every migration since the histories diverged', () => {
   const receipts = readFileSync(join(HERE, 'verify-target.sql'), 'utf8').split('), expected_trigger(')[0];
   const entries = [...receipts.matchAll(/,'([^']+\.sql)','([0-9a-f]{64})'\)/g)];
-  assert.deepEqual(entries.map(([, file]) => file).sort(), listMigrationFiles().filter((f) => f >= '4044').sort());
+  const qualified = entries.map(([, file]) => file);
+  assert.deepEqual([...qualified, ...heldNames].sort(), listMigrationFiles().filter((f) => f >= '4044').sort());
   for (const [, file, sha256] of entries) assert.equal(sha256, checksumOf(readFileSync(join(MIGRATIONS_DIR, file), 'utf8')), file);
+  // A receipt of an unqualified file on a target still stops the check.
+  assert.match(readFileSync(join(HERE, 'verify-target.sql'), 'utf8'), /'STOP', 'receipt for a file in neither tree'/);
+  for (const row of unqualified) {
+    assert.ok(!qualified.includes(row.migration), row.migration);
+    assert.equal(rollbackOf(row.migration), row.rollback_file);
+    assert.equal(checksumOf(readRollback(row.rollback_file)), row.rollback_sha256, row.rollback_file);
+  }
 });
 
 test('the read-only target check builds the catalog once for all expected objects', () => {

@@ -22,6 +22,7 @@ export const scopedSchemaObjects = {
   bookingCommission: ["rent_buddy_bookings.hold_booking_commission"],
   bookingAllocation: ["rent_buddy_bookings.ledger_allocation_version"],
   payoutDispatch: ["claim_rent_buddy_payout_dispatch()"],
+  notificationAllowance: ["notification_allowance_settle()"],
   paymentRecipient: ["rent_buddy_payment_recipients.transfers_active", "rent_buddy_payment_recipients.card_payments_active"],
 } as const;
 export type ScopedSchema = keyof typeof scopedSchemaObjects;

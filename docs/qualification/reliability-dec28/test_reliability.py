@@ -20,10 +20,27 @@ class PlanTests(unittest.TestCase):
         self.assertEqual((result["forward"], result["reverse"]), (144, 143))
         self.assertEqual(result["approved_forward"], 144)
         self.assertEqual(result["qualification_only"], [])
+        self.assertEqual(result["outside_qualification"], ["4508_notification_shared_allowance.sql", "4509_retention_task_report.sql"])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
         self.assertTrue(result["release_hold"] and result["requires_backup"])
+
+    def test_the_unqualified_files_cannot_change_without_review(self):
+        for target in [
+            pf.MIG / "4508_notification_shared_allowance.sql",
+            pf.MIG / "4509_retention_task_report.sql",
+            pf.UNDO / "2027-01-02-4508-notification-shared-allowance-rollback.sql",
+            pf.UNDO / "2027-01-02-4509-retention-task-report-rollback.sql",
+        ]:
+
+            def read(path):
+                return (pf.ROOT / path).read_bytes() + (b"-- changed" if path == target else b"")
+
+            with self.subTest(target=target):
+                result = pf.inspect(read=read)
+                self.assertEqual(result["errors"], [f"{target} differs from the reviewed record"])
+                self.assertTrue(result["release_hold"])
 
     def test_qualification_does_not_approve_an_edited_list(self):
         name = "dec29-with-4485.csv"

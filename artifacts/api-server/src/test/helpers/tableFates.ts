@@ -43,6 +43,7 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 /** Rows whose rules the search cannot meet by trying. */
 export const HINTS: Hints = {
   event_trips_group_reviews: () => ({ scenario: { participants: ['x'] } }),
+  notification_allowance_policies: () => ({ version: `v-${randomUUID()}`, windows: [{ hours: 24, limit: 1 }] }), notification_allowance_trials: () => ({ trial_key: `t-${randomUUID()}`, treatment_share: 0.5, target_assigned: 2, status: 'draft' }), notification_allowance_assignments: () => ({ arm: 'treatment' }), notification_allowance_units: () => ({ state: 'accepted', trial_key: null, arm: null, settled_at: '2026-12-24T10:00:00Z' }),
   roam_trip_links: given => { const booker = given.booker ?? given.people?.[0] ?? randomUUID(); return { booker, people: [...new Set([booker, ...(given.people ?? [])])] }; },
   rent_buddy_monthly_payouts: () => ({ period: '2026-11' }),
   layover_route_subjects: () => ({ route_ref: `layover-route:v1:${hash(randomUUID())}` }),
