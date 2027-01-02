@@ -8,7 +8,7 @@ The source was reviewed against `main` at `9cb623a50e2b8a7e01a7134c730f1c721cf6a
 
 ## Gates
 
-Observation requires both `RUMAZI_RETURN_VISIT_SHADOW=1` in the server environment and `compass_return_visit_shadow_enabled=true` in the existing feature flag table. Neither is created or activated by this patch. When the environment gate is absent/off, the hook performs no additional reads or logs. A missing, false or unreadable database flag also disables observation.
+Observation requires both `RUMAZI_RETURN_VISIT_SHADOW=1` in the server environment and `compass_return_visit_shadow_enabled=true` in the existing feature flag table. Migration `4044_compass_return_visit_shadow_flag.sql` proposes an idempotent database flag row with `enabled=false`; it preserves an existing operator choice with `ON CONFLICT DO NOTHING`. No SQL was applied and neither gate was activated. The environment setting is not created by this patch. When the environment gate is absent/off, the hook performs no additional reads or logs. A missing, false or unreadable database flag also disables observation.
 
 These are observation gates only. There is no flag in this patch that authorizes the selector to send, expose a new client surface or change existing notifications.
 
@@ -57,4 +57,4 @@ Future active routing must use the existing delivery architecture and prove atom
 
 ## Rollback
 
-Leave or restore either gate to off to stop new observation. An already-running observation may finish; it cannot send. Reverting the patch removes the hook and helper modules. No database migration or new user data table needs rollback.
+Leave or restore either gate to off to stop new observation. An already-running observation may finish; it cannot send. Reverting the patch removes the hook and helper modules. This patch proposes one disabled feature-flag seed and creates no user data table. If the seed is later applied, leaving its flag OFF is sufficient to stop new observations; this draft performs no database rollback or flag deletion.

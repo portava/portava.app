@@ -846,7 +846,7 @@ export function senseSettingsPatchComplete(
 // Appended at the foot so existing line citations continue to name their original code.
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { readPairExclusion } from "../lib/exclusionSet.js";
-import { observeSavedEventReturnVisits, readShadowInterruptionCount, RETURN_VISIT_SHADOW_FLAG } from "./CompassReturnVisitShadow.js";
+import { observeSavedEventReturnVisits, readShadowInterruptionCount } from "./CompassReturnVisitShadow.js";
 
 function observeReturnVisitShadow(
   sc: SupabaseClient, userId: string, candidates: readonly CandidateNudge[], nowMs: number,
@@ -857,7 +857,7 @@ function observeReturnVisitShadow(
   if (process.env.RUMAZI_RETURN_VISIT_SHADOW === "1") {
     try {
       observeSavedEventReturnVisits(sc, userId, candidates, nowMs, {
-        flagEnabled: () => isFlagEnabled(sc, RETURN_VISIT_SHADOW_FLAG),
+        flagEnabled: () => isFlagEnabled(sc, "compass_return_visit_shadow_enabled"),
         readNowMs: Date.now,
         deliveredInWindow: () => readShadowInterruptionCount(sc, userId, nowMs),
         hostAllowed: async (hostId) => {
