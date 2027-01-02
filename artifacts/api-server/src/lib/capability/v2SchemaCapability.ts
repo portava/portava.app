@@ -24,11 +24,11 @@ for (const [file, hash, objects] of migrationContracts) {
 const invitationCommands = new Set([
   "INVITE_PARTICIPANT", "ADD_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "REMOVE_PARTICIPANT",
 ]);
-function outsideInvitations(body?: RequestInit["body"]): boolean {
+function outsideInvitations(body?: RequestInit["body"]): string | false {
   if (typeof body !== "string") return false;
   try {
     const type: unknown = JSON.parse(body)?.p_command?.type;
-    return typeof type === "string" && /^[A-Z][A-Z_]+$/.test(type) && !invitationCommands.has(type);
+    return typeof type === "string" && /^[A-Z][A-Z_]+$/.test(type) && !invitationCommands.has(type) && type;
   } catch { return false; }
 }
 
@@ -38,7 +38,8 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   const files = new Set<string>();
   const need = (key: string) => byObject.get(key)?.forEach(file => files.add(file));
   if (path.startsWith("rpc/")) {
-    if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
+    const other = path === "rpc/trip_kernel_execute" && outsideInvitations(body);
+    if (other) { if (other === "LEAVE_TRIP") need("trip_apply_departure()"); return files; }
     need(path.slice(4) + "()");
     // 4373 and 4374 decide when an answer is too late. Ending an assignment, or reading or
     // fencing a coordinator operation, must not wait for them.
@@ -341,6 +342,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_invitation_response_once()",
   ],
   trip_kernel_enabled: [
+    "trip_apply_departure()",
     "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
