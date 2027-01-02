@@ -45,8 +45,17 @@ jest.mock('../RouteItPlaceSheet.tsx', () => ({ ...jest.requireActual('../RouteIt
 const mockStamp = jest.fn();
 jest.mock('../../../hooks/useWatchStamp.ts', () => ({
   ...jest.requireActual('../../../hooks/useWatchStamp.ts'),
-  useWatchStamp: () => ({ stampGroupRef: { current: null }, visualIsStamped: false, visualCount: 0, buttonStyle: null, handleStampPress: () => {}, triggerAt: mockStamp }),
+  useWatchStamp: () => ({ stampGroupRef: { current: null }, visualIsStamped: false, visualCount: 0, stampLoading: false, buttonStyle: null, handleStampPress: () => {}, addFromDoubleTap: mockStamp }),
 }));
+const mockMark = jest.fn();
+// NOTE: intentional stub, the mark has its own tests. Only whether it is asked to land, and how, counts here.
+jest.mock('../StampItBurst.tsx', () => {
+  const React = require('react');
+  return {
+    ...jest.requireActual('../StampItBurst.tsx'),
+    StampItBurst: React.forwardRef((_props: object, ref: unknown) => { React.useImperativeHandle(ref, () => ({ trigger: mockMark })); return null; }),
+  };
+});
 
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -80,7 +89,7 @@ async function press(name = 'Enter') { await key('keydown', name); await wait(30
 const says = () => [layers()[0].getAttribute('aria-label'), mockPlays.first ? 'plays' : 'stopped'].join(', ');
 
 beforeEach(async () => {
-  mockTapToPlay = false; mockCaptions = false; mockLow = false; mockTop = 200; mockGone = false; mockStamp.mockClear();
+  mockTapToPlay = false; mockCaptions = false; mockLow = false; mockTop = 200; mockGone = false; mockStamp.mockReset(); mockStamp.mockReturnValue('added'); mockMark.mockReset();
   for (const id of Object.keys(mockPlays)) delete mockPlays[id];
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
 });
@@ -110,6 +119,27 @@ it('a double press stamps, and a video that was stopped stays stopped', async ()
   await key('keydown'); await key('keyup'); await key('keydown'); await key('keyup'); await wait(600);
   expect(mockStamp).toHaveBeenCalledTimes(1);
   expect(says()).toBe('Play video, stopped');
+  // One mark for the one stamp, inside the video, and it is the one that is felt.
+  expect(mockMark.mock.calls.map(([, options]) => options)).toEqual([{ haptic: true }]);
+});
+
+/** Two short presses, as one double press. */
+async function twice() { await key('keydown'); await key('keyup'); await key('keydown'); await key('keyup'); await wait(600); }
+
+it('a double press on a video that is already stamped shows the mark again, but it is not felt', async () => {
+  mockStamp.mockReturnValue('already');
+  await show();
+  await twice();
+  expect(mockStamp).toHaveBeenCalledTimes(1);
+  expect(mockMark.mock.calls.map(([, options]) => options)).toEqual([{ haptic: false }]);
+});
+
+it('a double press while a stamp is being removed shows no "Stamped" mark at all', async () => {
+  mockStamp.mockReturnValue('busy');
+  await show();
+  await twice();
+  expect(mockStamp).toHaveBeenCalledTimes(1);
+  expect(mockMark).not.toHaveBeenCalled();
 });
 
 it('a stopped video plays again when somebody comes back to it from the next one', async () => {

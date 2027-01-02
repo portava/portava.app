@@ -1,27 +1,29 @@
 /**
- * DoubleTapStampable — wrapper that fires `onDoubleTap` with screen coordinates.
+ * DoubleTapStampable — wrapper that fires `onDoubleTap` with the position of
+ * the double tap INSIDE the wrapped content.
  *
- * Use this to add double-tap-to-stamp to any content area.
- * Wire it to a shared useStamp + useStampAnimationContext instance:
+ * Not mounted by any screen at the moment (2027-01-02). If it is used, the
+ * mark belongs inside the same wrapper, in the same coordinates, and a double
+ * tap may only add (audit A0):
  *
  * @example
- * const { triggerStamp } = useStampAnimationContext();
- * const { isStamped, toggle } = useStamp({ entityType, entityId, ... });
+ * const stamp = useStamp({ entityType, entityId, ... });
+ * const mark = useRef<StampImpressionHandle>(null);
  *
  * <DoubleTapStampable
- *   onDoubleTap={(tapX, tapY) => {
- *     if (isStamped) return; // optionally guard re-stamps
- *     void toggle();
- *     triggerStamp({
- *       launchX: tapX,
- *       launchY: tapY,
- *       theme: post.theme,
- *       onImpact: () => { /* flip local visual state *\/ },
- *     });
+ *   onDoubleTap={(x, y) => {
+ *     const outcome = stamp.add();            // never removes
+ *     if (outcome === 'busy') return;         // a removal is on its way: no cue
+ *     mark.current?.play({ x, y }, { haptic: outcome === 'added' });
  *   }}
  * >
  *   <PostImage ... />
+ *   <StampImpression ref={mark} markWidth={96} markHeight={96}>…</StampImpression>
  * </DoubleTapStampable>
+ *
+ * It used to hand out absolute screen coordinates for the stamp that
+ * travelled across the window (StampAnimationContext), which no surface uses
+ * any more.
  *
  * Requires GestureHandlerRootView to be an ancestor (already present in
  * _layout.tsx).
@@ -38,10 +40,10 @@ import { runOnJS } from 'react-native-reanimated';
 interface DoubleTapStampableProps {
   children: React.ReactNode;
   /**
-   * Called on the JS thread with the absolute screen coordinates of the
-   * double-tap. Use these as `launchX`/`launchY` in triggerStamp().
+   * Called on the JS thread with where the double tap was inside this
+   * wrapper: the coordinates a StampImpression inside it takes.
    */
-  onDoubleTap: (tapX: number, tapY: number) => void;
+  onDoubleTap: (x: number, y: number) => void;
   /** When true, the double-tap gesture is disabled (passes touches through). */
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -63,7 +65,7 @@ export function DoubleTapStampable({
     .enabled(!disabled)
     .onEnd((event) => {
       'worklet';
-      runOnJS(onDoubleTap)(event.absoluteX, event.absoluteY);
+      runOnJS(onDoubleTap)(event.x, event.y);
     });
 
   return (

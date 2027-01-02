@@ -47,7 +47,8 @@ import { PlaceQuickActions } from './PlaceQuickActions.tsx';
 import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
-import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
+import { PostCardStampBurst } from './stamps/PostCardStampBurst.tsx';
+import { useCardStamp } from '../hooks/useCardStamp.ts';
 import { sharePostLink, usePostLinkCheck } from '../lib/sharePostLink.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
@@ -262,32 +263,6 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   const handleDeleted = () => { dismiss(); onDeleteSuccess?.(); };
   const [chipMain, chipDetail] = chipVariant === 'neighborhood' && chipSublabel ? [chipSublabel, chipLabel] : [chipLabel, chipSublabel]; // the chip writes "detail, main": the venue, then its town
 
-  // ── Stamp state, shared between the engagement bar's StampButton and the
-  // card's double-tap gesture (single source of truth — see useStamp). ─────
-  const canStamp = item.canLike !== false;
-  const postStamp = useStamp({
-    entityType: 'post',
-    entityId: item.id,
-    initialCount: item.likeCount ?? 0,
-    initialIsStamped: item.likedByMe ?? false,
-  });
-  const burstRef = useRef<PostCardStampBurstHandle>(null);
-  const handleDoubleTapStamp = useCallback(() => {
-    if (!canStamp) return;
-    // Instagram-style: double-tap always shows the burst, but only stamps
-    // (never un-stamps) so a second double-tap can't accidentally remove it.
-    if (!postStamp.isStamped) void postStamp.toggle();
-    burstRef.current?.play();
-  }, [canStamp, postStamp]);
-  const handleTextCardPress = useDoubleTapToStamp(
-    () => setPhotoOpen(true),
-    handleDoubleTapStamp,
-  );
-  const handleMediaCardPress = useDoubleTapToStamp(
-    () => { if (showsVideo) void openVideo(); else setPhotoOpen(true); },
-    handleDoubleTapStamp,
-  );
-
   // A post whose only media is a video FILE (no media row says so) is still a video: drawing its .mov in an <Image>
   // failed, and the card fell back to text — the owner's camera videos showed no picture (2026-10-23).
   const firstMediaUrl = item.media?.[0]?.url ?? item.mediaUrl ?? undefined;
@@ -296,8 +271,6 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   const rawMediaUrl: string | undefined = showsVideo
     ? undefined
     : (item.media?.[0]?.thumbnail_url ?? firstMediaUrl);
-
-  if (dismissed) return null;
 
   // A text-only post has no media at all, and a post whose only media URL
   // 404s (e.g. a stale/synthetic seed URL) ends up in the same place from the
@@ -311,6 +284,34 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   // 4:5 portrait media frame; capped at 600 for tablet/web
   const effectiveWidth = Math.min(width, 600);
   const mediaHeight = Math.round(effectiveWidth * (5 / 4));
+  // ── Stamp state, shared between the engagement bar's StampButton and the
+  // card's double-tap gesture (single source of truth — see useStamp). ─────
+  const canStamp = item.canLike !== false;
+  const postStamp = useStamp({
+    entityType: 'post',
+    entityId: item.id,
+    initialCount: item.likeCount ?? 0,
+    initialIsStamped: item.likedByMe ?? false,
+  });
+  // One mark per accepted add, inside this card: at the finger for a double
+  // tap, in the middle of the picture for the button (see useCardStamp). A
+  // double tap only ever adds, so a second one can't remove the stamp.
+  const { cardRef, burstRef, onDoubleTap: handleDoubleTapStamp, onButtonStamped } = useCardStamp({
+    stamp: postStamp,
+    canStamp,
+    mediaHeight: showMediaFrame ? mediaHeight : null,
+  });
+  const handleTextCardPress = useDoubleTapToStamp(
+    () => setPhotoOpen(true),
+    handleDoubleTapStamp,
+  );
+  const handleMediaCardPress = useDoubleTapToStamp(
+    () => { if (showsVideo) void openVideo(); else setPhotoOpen(true); },
+    handleDoubleTapStamp,
+  );
+
+  if (dismissed) return null;
+
   const tripLabel = item.tripLabel ?? undefined;
 
   const takeover = (videoOpen || photoOpen) ? <PostTakeover postId={item.id}
@@ -322,10 +323,12 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
         style={({ pressed }) => [s.postCard, s.postCardTextOnly, width > 600 ? s.postCardWide : undefined, pressed && { opacity: 0.93 }]}
         onPress={handleTextCardPress}
         accessible={false}
+        ref={cardRef}
       >
-        {/* Card-local stamp burst — clipped to this card via s.postCard's
-            overflow: hidden, positioned relative to the card, not the screen. */}
-        <PostCardStampBurst ref={burstRef} />
+        {/* Card-local stamp mark — clipped to this card via s.postCard's
+            overflow: hidden, positioned relative to the card, not the screen.
+            Vermilion here: the white mark cannot be seen on the paper ground. */}
+        <PostCardStampBurst ref={burstRef} tone="onPaper" />
         <View style={s.postTextOnlyHeader}>
           <AuthorRow item={item} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
         </View>
@@ -374,7 +377,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             canShare={item.canShare !== false}
             controlledStamp={postStamp}
             localBurst
-            onLocalBurst={() => burstRef.current?.play()}
+            onLocalBurst={onButtonStamped}
             right={[
               {
                 key: 'save',
@@ -421,8 +424,9 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
       style={({ pressed }) => [s.postCard, width > 600 ? s.postCardWide : undefined, pressed && { opacity: 0.93 }]}
       onPress={handleMediaCardPress}
       accessible={false}
+      ref={cardRef}
     >
-      {/* Card-local stamp burst — clipped to this card via s.postCard's
+      {/* Card-local stamp mark — clipped to this card via s.postCard's
           overflow: hidden, positioned relative to the card, not the screen. */}
       <PostCardStampBurst ref={burstRef} />
       {/* ── Immersive media frame ── */}
@@ -525,7 +529,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           canShare={item.canShare !== false}
           controlledStamp={postStamp}
           localBurst
-          onLocalBurst={() => burstRef.current?.play()}
+          onLocalBurst={onButtonStamped}
           right={[
             {
               key: 'save',
