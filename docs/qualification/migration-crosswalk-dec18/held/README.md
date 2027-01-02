@@ -17,4 +17,4 @@ A database can hold these objects or the receipt of 4505 already, because an ins
 
 ## After an approval
 
-Move the file to `artifacts/api-server/src/migrations` and its rollback to `db/rollback`, both unchanged. Record the approved list with its checksum, as for the 160 files, and make the qualification again. Commit `fbfe211b8f` shows every place that the longer list touches. A target needs its own permission, a fresh inventory, a verified backup and an idle window.
+Move the file to `artifacts/api-server/src/migrations` and its rollback to `db/rollback`, both unchanged. Record the approved list with its checksum, as for the 160 files, and make the qualification again. Commit `fbfe211b8f` shows every place that the longer list touches. With 4466, `discovery_osm_catalog` also goes back among the known production gaps in `checkProductionDrift.ts`, until a newer snapshot has the table. A target needs its own permission, a fresh inventory, a verified backup and an idle window.
