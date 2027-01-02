@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { migration, noticesOff, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const file = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
@@ -25,6 +26,7 @@ const MIGRATION = file("artifacts/api-server/src/migrations/4363_roam_dispatch_w
 // 4391 patches owners that 4363 replaced. It comes off first and goes back last.
 const HOLD_ROLLBACK = file("db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql");
 const HOLD_MIGRATION = file("artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql");
+const LEAVE_ROLLBACKS = [noticesOff(), rollback(4440)], LEAVE_MIGRATIONS = [migration(4440), migration(4441)];
 const REPORT = file("docs/qualification/booking-recovery/roam-pending-grants.sql");
 
 describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
@@ -244,6 +246,10 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     const sentBefore = await sent.durable(), queuedBefore = await queued.durable();
     assert.ok(sentBefore.jobs[0]!.receipt);
     assert.equal(queuedBefore.jobs[0]!.state,"queued");
+    // Leaving a trip (4440, and 4441 on it) counts on 4343, so it comes off first and goes back last.
+    await assert.rejects(w.script(down), /Roll back 4440 before 4343/);
+    await w.script("ROLLBACK");
+    for (const step of LEAVE_ROLLBACKS) await w.script(step);
     await assert.rejects(w.script(down), /Pause the Roam owner/);
     await w.script("ROLLBACK");
     await pause(true);
@@ -274,6 +280,7 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     assert.deepEqual([repaired.consented,repaired.delegations],[[restricted.booker],0]);
     await w.script(MIGRATION);
     await w.script(HOLD_MIGRATION);
+    for (const step of LEAVE_MIGRATIONS) await w.script(step);
     await verifyPrivateHelpers();
     await pause(false);
     assert.deepEqual(await sent.durable(),sentBefore);

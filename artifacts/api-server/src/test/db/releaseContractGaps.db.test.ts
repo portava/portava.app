@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { chatsOff, noticesOff, rollback } from "./proposalFixtures.ts";
 import { Client } from "pg";
 import { HAVE_DB, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, psql, scalar, seedUser } from "./localDb.ts";
 
@@ -38,10 +39,10 @@ describe("Reviewed Trail options are read with the caller's rights (4340)", { sk
 });
 
 /** The statements of a script that manages its own transaction, without that BEGIN and COMMIT. */
-function statementsOf(path: string): string {
-  const sql = readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.equal(sql.match(/^BEGIN;$/gm)?.length, 1, path);
-  assert.equal(sql.match(/^COMMIT;$/gm)?.length, 1, path);
+const statementsOf = (path: string) => inside(readFileSync(new URL(path, import.meta.url), "utf8"), path);
+function inside(sql: string, name = "script"): string {
+  assert.equal(sql.match(/^BEGIN;$/gm)?.length, 1, name);
+  assert.equal(sql.match(/^COMMIT;$/gm)?.length, 1, name);
   return sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
 }
 /** Runs the script in a transaction that is never committed, and says how it ended. */
@@ -151,7 +152,14 @@ describe("A return invitation follows the trip's end (4328)", { skip }, () => {
   });
   it("keeps the 4328 rollback from running while the return is pending", () => {
     assert.equal(reopen(), "t");
-    const run = rehearse(statementsOf("../../../../../db/rollback/2026-12-16-4328-trip-return-invitations-rollback.sql"));
+    const undo4328 = statementsOf("../../../../../db/rollback/2026-12-16-4328-trip-return-invitations-rollback.sql");
+    const early = rehearse(undo4328);
+    assert.notEqual(early.status, 0);
+    assert.match(early.stderr, /Roll back 4427 before 4328/);
+    const undo4427 = inside(rollback(4427)), later = [undo4427, noticesOff(), rollback(4440), rollback(4442), rollback(4443)].map((sql, i) => i ? inside(sql) : sql);
+    assert.match(rehearse(`${undo4427}; ${undo4328}`).stderr, /Roll back 4440 before 4328/);
+    assert.match(rehearse([...later, undo4328].join("; ")).stderr, /Roll back 4329 before 4328/);
+    const run = rehearse([...later, inside(chatsOff()), undo4328].join("; "));
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /4328: resolve pending return invitations before rollback/);
     assert.equal(member(), "invited/invited");
