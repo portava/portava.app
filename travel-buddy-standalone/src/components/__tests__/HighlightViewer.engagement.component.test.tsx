@@ -205,6 +205,29 @@ describe('HighlightViewer — honest engagement', () => {
     await waitFor(() => expect(screen.getByText('4')).toBeTruthy());
   });
 
+  // Audit A0 (2027-01-02): the like had no guard of its own. A second press while the first request was still on its
+  // way sent the opposite request beside it (like, then unlike), and whichever answer came back last was shown.
+  it('a second press while the like is on its way sends nothing more, and the button works again after the answer', async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    mockLike.mockImplementation(() => new Promise((r) => { answers.push(r); }));
+    const h = { ...highlight(), likeCount: 3 };
+    await render(<HighlightViewer visible highlights={[h]} currentUserId={OTHER} onClose={() => {}} />);
+    const first = fireEvent.press(await screen.findByTestId('highlight-like')); // awaited below: the request it starts is still open
+    await waitFor(() => expect(screen.getByText('4')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('highlight-like')); // returns at once: nothing is started
+    expect(mockLike.mock.calls).toEqual([[HID, false]]);
+    expect(screen.getByText('4')).toBeTruthy();
+    await act(async () => { answers[0]({ ok: true, data: { likedByMe: true, likeCount: 4 } }); });
+    await first;
+    expect(screen.getByText('4')).toBeTruthy();
+    const third = fireEvent.press(screen.getByTestId('highlight-like'));
+    await waitFor(() => expect(mockLike.mock.calls).toEqual([[HID, false], [HID, true]]));
+    await waitFor(() => expect(screen.getByText('3')).toBeTruthy());
+    await act(async () => { answers[1]({ ok: true, data: { likedByMe: false, likeCount: 3 } }); });
+    await third;
+    expect(screen.getByText('3')).toBeTruthy();
+  });
+
   it('a refused like goes back to what it was', async () => {
     mockLike.mockResolvedValue({ ok: false, data: null, errorKind: 'db_error' });
     const h = { ...highlight(), likeCount: 3 };

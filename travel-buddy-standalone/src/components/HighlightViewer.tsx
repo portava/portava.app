@@ -423,26 +423,39 @@ export function HighlightViewer({
     }
   }
 
+  // One like request per highlight at a time. Without this a second press while the first was still on its way sent
+  // the opposite request beside it, and whichever answer came back last decided what the screen showed (audit A0).
+  const likesInFlight = useRef(new Set<string>());
   const handleLike = useCallback(async () => {
     if (!current) return;
-    const prev = likeMap[current.id] ?? { liked: current.likedByMe, count: current.likeCount };
+    const id = current.id;
+    if (likesInFlight.current.has(id)) return;
+    likesInFlight.current.add(id);
+    const prev = likeMap[id] ?? { liked: current.likedByMe, count: current.likeCount };
     const nextLiked = !prev.liked;
     const nextCount = Math.max(0, prev.count + (nextLiked ? 1 : -1));
-    setLikeMap((m) => ({ ...m, [current.id]: { liked: nextLiked, count: nextCount } }));
-    const r = await toggleHighlightLike(current.id, prev.liked);
-    if (r.ok && r.data) {
-      // The server answers `likeCount: null` when the like LANDED but the
-      // count could not be read (routes/highlights.ts says so rather than
-      // inventing a zero). Writing that null over the count erased the number
-      // from the screen; the optimistic count is the best figure there is.
-      const serverCount = r.data.likeCount;
-      setLikeMap((m) => ({
-        ...m,
-        [current.id]: { liked: r.data!.likedByMe, count: typeof serverCount === 'number' ? serverCount : nextCount },
-      }));
-    } else {
-      setLikeMap((m) => ({ ...m, [current.id]: prev }));
-      notDone(prev.liked ? 'take back your like' : 'like this highlight', r.message);
+    setLikeMap((m) => ({ ...m, [id]: { liked: nextLiked, count: nextCount } }));
+    try {
+      const r = await toggleHighlightLike(id, prev.liked);
+      if (r.ok && r.data) {
+        // The server answers `likeCount: null` when the like LANDED but the
+        // count could not be read (routes/highlights.ts says so rather than
+        // inventing a zero). Writing that null over the count erased the number
+        // from the screen; the optimistic count is the best figure there is.
+        const serverCount = r.data.likeCount;
+        setLikeMap((m) => ({
+          ...m,
+          [id]: { liked: r.data!.likedByMe, count: typeof serverCount === 'number' ? serverCount : nextCount },
+        }));
+      } else {
+        setLikeMap((m) => ({ ...m, [id]: prev }));
+        notDone(prev.liked ? 'take back your like' : 'like this highlight', r.message);
+      }
+    } catch {
+      setLikeMap((m) => ({ ...m, [id]: prev }));
+      notDone(prev.liked ? 'take back your like' : 'like this highlight');
+    } finally {
+      likesInFlight.current.delete(id);
     }
   }, [current, likeMap]);
 
