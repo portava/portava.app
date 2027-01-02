@@ -995,6 +995,16 @@ export function provenance(): Provenance {
     if (!incidentFunctions.has(fn)) throw new Error("Missing incident declaration: " + fn);
     note(out.functions, fn, incident);
   }
+  // #357 is an unnumbered proposal outside the migration roots. Its declaration
+  // explains the call site only. It supplies no production catalog or receipt evidence.
+  const rejoinProposal = "../../docs/qualification/device-six/357/up.sql";
+  const rejoinSql = fs.readFileSync(path.join(API_ROOT, rejoinProposal), "utf8");
+  const rejoinCommand = "telegraph_rejoin_accepted_pair";
+  if (createHash("sha256").update(rejoinSql).digest("hex") !== "396d1b3d6869cd056aaba62039debb2ff08166922d0e7c61a80a312b03d90cd1" ||
+      !declarationsIn(rejoinSql).functions.has(rejoinCommand)) {
+    throw new Error("Recheck the #357 rejoin proposal and its missing-command behavior");
+  }
+  note(out.functions, rejoinCommand, rejoinProposal);
   const outcomeProposal = "src/test/db/fixtures/compassOutcomeProposal.sql";
   const outcomeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, outcomeProposal), "utf8")).functions;
   if (!outcomeFunctions.has("compass_outcome_transition")) throw new Error("Missing Compass outcome command");

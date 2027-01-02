@@ -318,6 +318,12 @@ it("assigns a computed field only to its declared PostgREST row type", () => {
   assert.equal(declarationsIn("CREATE FUNCTION public.place_key(public.hidden_gems, text) RETURNS uuid").columns.size, 0);
 });
 
+it("attributes the guarded rejoin only to the local proposal, outside the production catalog", () => {
+  const name = "telegraph_rejoin_accepted_pair";
+  assert.deepEqual(provenance().functions.get(name), ["../../docs/qualification/device-six/357/up.sql"]);
+  assert.equal(productionSchema().functions.has(name), false);
+});
+
 describe("class A / dropped: a name production lacks that no unapplied migration explains is on a shrink-only ledger", () => {
   it("no NEW dead name; every ledger entry is exactly what the scan finds in its file", () => {
     const found = byFile(["A", "dropped"]);
