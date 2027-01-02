@@ -72,6 +72,8 @@ async function defaultStore(dir: string): Promise<Store> {
   }
   const migration = readFileSync(path.join(HERE, "../../migrations/4352_telegraph_direct_conversations.sql"), "utf8");
   await store.pool.query(migration.replaceAll("public.", `${store.schema}.`));
+  const rejoin = readFileSync(path.join(HERE, "../../../../../docs/qualification/device-six/357/up.sql"), "utf8");
+  await store.pool.query(rejoin.replaceAll("public.", `${store.schema}.`));
   return store;
 }
 
@@ -80,9 +82,11 @@ export async function seedLegacyHistory(w: World, seed: () => Promise<void>) {
   if (w.gw.store.kind !== "postgresql") return seed();
   const { pool, schema } = w.gw.store as import("./acceptRecoveryPostgres.ts").PostgresStore;
   const replay = (file: string) => pool.query(readFileSync(path.join(HERE, file), "utf8").replaceAll("public.", `${schema}.`));
+  await replay("../../../../../docs/qualification/device-six/357/down.sql");
   await replay("../../../../../db/rollback/2026-12-16-4352-telegraph-direct-conversations-rollback.sql");
   await seed();
   await replay("../../migrations/4352_telegraph_direct_conversations.sql");
+  await replay("../../../../../docs/qualification/device-six/357/up.sql");
   // The rollback also takes the receipt, and only the migration runner writes one:
   // without it the server refuses the introduction as a missing migration.
   await w.gw.insert("schema_migration_ledger", ...receipts("4352_"));

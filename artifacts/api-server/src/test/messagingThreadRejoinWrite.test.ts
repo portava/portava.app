@@ -52,6 +52,7 @@ const REQID  = "dddddddd-1111-4111-8111-dddddddddddd";
 interface Db { [table: string]: any[] }
 
 interface Opts {
+  missingCommand?: boolean;
   /** Fail only the UPDATE against message_thread_members (the rejoin). */
   failRejoin?: { message: string };
   fail?: "lookup" | "thread" | "members" | "lostReply" | "unreadable" | "superseded" | "rejoined" | "blocks";
@@ -166,6 +167,14 @@ function makeClient(o: Opts) {
 
   return {
     from,
+    async rpc(name: string, args: Record<string, string>) {
+      assert.equal(name, "telegraph_rejoin_accepted_pair");
+      if (o.missingCommand) return { data: null, error: { code: "PGRST202", message: "function unavailable" } };
+      const result = await from("message_thread_members").update({left_at:null})
+        .eq("thread_id", args.p_thread).in("user_id", [args.p_sender, args.p_recipient]).select();
+      if (o.failRejoin) return { data: null, error: { ...o.failRejoin, code: "40P01" } };
+      return result.error ? result : { data: "ready", error: null };
+    },
     auth: { getUser: async () => ({ data: { user: { id: o.authUserId } }, error: null }) },
   };
 }
@@ -255,6 +264,17 @@ describe("POST /users/:id/open-thread — a failed rejoin is not an open thread"
 });
 
 describe("POST /message-requests/:id/accept — a failed rejoin is not an accepted request", () => {
+  it("#357 a missing rejoin command never falls back to an unguarded membership change", async () => {
+    _setTestClient(makeClient({authUserId: ALICE, missingCommand: true}) as any, true);
+    const reply = await callApi("POST", `/api/message-requests/${REQID}/accept`);
+    assert.equal(reply.status, 503);
+    assert.equal(reply.body?.error, "degraded_unavailable");
+    assert.equal(reply.body?.threadId, undefined);
+    assert.equal(rejoinAttempts, 0);
+    assert.notEqual(leftAtOf(ALICE), null);
+    assert.notEqual(leftAtOf(BOB), null);
+  });
+
   it("refuses with db_error AND rolls the request back to pending so the accept can be retried", async () => {
     _setTestClient(makeClient({ authUserId: ALICE, failRejoin: { message: "deadlock detected" } }) as any, true);
     const r = await callApi("POST", `/api/message-requests/${REQID}/accept`);

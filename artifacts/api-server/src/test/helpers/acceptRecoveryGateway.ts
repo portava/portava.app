@@ -134,6 +134,19 @@ export function sqliteStore(file: string): Store {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;");
   if (!db.prepare("SELECT name FROM sqlite_master WHERE name='message_requests'").get()) for (const s of ddl("sqlite")) db.exec(s);
+  // SQLite models the committed winner. PostgreSQL tests also check the pair lock.
+  db.exec(`CREATE TRIGGER IF NOT EXISTS guard_unfinished_decline BEFORE UPDATE OF status ON message_requests
+    WHEN OLD.status='accepted' AND NEW.status='declined' AND (OLD.responded_at IS NULL OR EXISTS (
+      SELECT 1 FROM message_threads t
+      JOIN message_thread_members a ON a.thread_id=t.id AND a.user_id=OLD.sender_id
+      JOIN message_thread_members b ON b.thread_id=t.id AND b.user_id=OLD.recipient_id
+      WHERE t.status='active' AND (t.thread_type='direct' OR t.thread_type IS NULL)
+        AND ((a.left_at IS NULL AND b.left_at IS NULL)
+             OR a.left_at>=OLD.responded_at OR b.left_at>=OLD.responded_at)
+        AND NOT EXISTS (SELECT 1 FROM events WHERE chat_thread_id=t.id)
+        AND NOT EXISTS (SELECT 1 FROM message_thread_members m
+                        WHERE m.thread_id=t.id AND m.user_id NOT IN (OLD.sender_id,OLD.recipient_id))
+    )) BEGIN SELECT RAISE(IGNORE); END;`);
   const typeOf = (t: string, c: string) => TABLES[t]?.columns[c];
   return {
     kind: "simulated-sqlite",
@@ -260,6 +273,7 @@ function labelOf(method: string, table: string, body: any, q: URLSearchParams): 
     "POST message_threads": "thread:create", "DELETE message_threads": "thread:cleanup", "PATCH message_threads": "thread:activity",
     "POST message_thread_members": "members:create", "POST messages": "preview:insert",
     "POST rpc/telegraph_request_introduction": "preview:insert",
+    "POST rpc/telegraph_rejoin_accepted_pair": "members:rejoin",
   };
   return names[key] ?? `${method === "GET" ? "read" : method.toLowerCase()}:${table}`;
 }
@@ -396,6 +410,41 @@ export async function startGateway(store: Store): Promise<Gateway> {
         return false;
       };
       if (faulted(await gateway.before?.(op))) return;
+      if (table === "rpc/telegraph_rejoin_accepted_pair" && method === "POST") {
+        const { p_request, p_thread, p_sender, p_recipient, p_decided, p_lease } = body;
+        const args = [p_request, p_thread, p_sender, p_recipient, p_decided, p_lease];
+        try {
+          let outcome = "changed";
+          if (store.kind === "postgresql") {
+            const rows = await store.run("SELECT telegraph_rejoin_accepted_pair($1,$2,$3,$4,$5,$6) AS result", args);
+            outcome = rows[0]!.result;
+          } else {
+            // SQLite simulates the committed outcomes for schedules. Only PostgreSQL exercises the locks.
+            const request = (await gateway.rows("message_requests", { id: p_request }))[0];
+            const members = await gateway.rows("message_thread_members", { thread_id: p_thread });
+            if (request?.status === "accepted" && request.sender_id === p_sender && request.recipient_id === p_recipient &&
+                Date.parse(request.responded_at) === Date.parse(p_decided) && Date.parse(request.updated_at) === Date.parse(p_lease) &&
+                members.length === 2 && [p_sender, p_recipient].every(id => members.some(m => m.user_id === id))) {
+              if (members.some(m => m.left_at && Date.parse(m.left_at) >= Date.parse(p_decided))) outcome = "departed";
+              else if ((await gateway.rows("blocks")).some(b => [p_sender,p_recipient].includes(b.blocker_id) &&
+                  [p_sender,p_recipient].includes(b.blocked_id))) outcome = "blocked";
+              else if (!(await gateway.rows("message_requests")).some(r => [p_sender,p_recipient].includes(r.sender_id) &&
+                  [p_sender,p_recipient].includes(r.recipient_id) && ["declined","cancelled"].includes(r.status) &&
+                  (!r.responded_at || Date.parse(r.responded_at) >= Date.parse(p_decided)))) {
+                await store.run("UPDATE message_thread_members SET left_at=NULL WHERE thread_id=?", [p_thread]);
+                await store.run("UPDATE message_requests SET updated_at=? WHERE id=?", [new Date(Date.parse(p_lease)+1).toISOString(), p_request]);
+                outcome = "ready";
+              }
+            }
+          }
+          if (!faulted(await gateway.after?.(op))) answer(200, outcome);
+        } catch (e) {
+          if (e instanceof Error) throw e;
+          const err = e as StoreError;
+          answer(400, { code: err.code, message: err.message });
+        }
+        return;
+      }
       if (op.label === "preview:insert" && table === "rpc/telegraph_request_introduction") {
         try {
           const {p_request, p_thread, p_decided, p_sender, p_recipient, p_message, p_body} = body;

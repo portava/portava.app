@@ -953,7 +953,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   }
 
   const decision = progress?.decidedAt ?? now;
-  const opened = await openDirectPair(sc, req.log, threadId, req_.sender_id, user.id, existingDirectThreadId ? undefined : decision, decision);
+  const opened = await openDirectPair(sc, req.log, threadId, req_.sender_id, user.id, existingDirectThreadId ? undefined : decision, decision, { requestId, lease });
   const pair = opened.pair;
   threadId = opened.threadId;
   if (pair === 'blocked') { sendError(res, 'forbidden', 'Cannot accept this message request'); return; }
@@ -4624,16 +4624,38 @@ async function introductionMissing(sc: any, log: DedupeLogger, req_: any, thread
  */
 async function openDirectPair(
   sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
-  threadId: string, first: string, second: string, createdAt?: string, leftBy?: string,
+  threadId: string, first: string, second: string, createdAt: string | undefined, leftBy: string,
+  acceptance?: { requestId: string; lease: string },
 ): Promise<{ pair: 'ready' | 'rejected' | 'unknown' | 'blocked' | 'departed'; threadId: string }> {
-  const pair = await ensureDirectPair(sc, log, threadId, first, second, createdAt, leftBy);
+  // 4352 guards inserts. A request that reuses existing rows must recheck its decision
+  // in the transaction that opens them, including when another process won the insert.
+  async function rejoin(id: string): ReturnType<typeof ensureDirectPair> {
+    if (!acceptance) return ensureDirectPair(sc, log, id, first, second, undefined, leftBy);
+    const { requestId, lease } = acceptance;
+    const { data, error } = await sc.rpc('telegraph_rejoin_accepted_pair', {
+      p_request: requestId, p_thread: id, p_sender: first, p_recipient: second, p_decided: leftBy, p_lease: lease,
+    });
+    if (!error) {
+      if (data === 'ready' || data === 'blocked' || data === 'departed') return data;
+      return 'unknown';
+    }
+    if (provenRejection(error)) return 'rejected';
+    // A missing command or a lost answer must never fall back to a plain membership update.
+    if (error.code) return 'unknown';
+    const progress = await readAcceptProgress(sc, log, { id: requestId, sender_id: first, recipient_id: second });
+    return progress.state === 'finished' && progress.threadId === id && progress.decidedAt &&
+      Date.parse(progress.decidedAt) === Date.parse(leftBy) ? 'ready' : 'unknown';
+  }
+  const pair = createdAt
+    ? await ensureDirectPair(sc, log, threadId, first, second, createdAt, leftBy)
+    : await rejoin(threadId);
   if (pair !== 'taken') return { pair, threadId };
   const winner = await findDirectThreadBetween(sc, first, second, log);
   if ('undecided' in winner || !winner.threadId) {
     log.warn({ threadId }, 'direct thread: refused as taken, and the conversation that took it cannot be named');
     return { pair: 'unknown', threadId };
   }
-  const joined = await ensureDirectPair(sc, log, winner.threadId, first, second, undefined, leftBy);
+  const joined = await rejoin(winner.threadId);
   return { pair: joined === 'ready' || joined === 'departed' ? joined : 'unknown', threadId: winner.threadId };
 }
 
@@ -4763,9 +4785,8 @@ async function unfinishedAccepts(sc: any, log: DedupeLogger, recipientId: string
  * Declining a request that this person accepted, when the accept stopped before there was a conversation. One that
  * finished stays, and so does one whose process may still be running.
  *
- * A compare-and-swap from the decision and the lease that were read: a process that takes the accept over at the same
- * moment wins or loses as a whole. A process that was held up asks whether it still holds the request right before it adds
- * anybody or puts them back. The database refuses only the adding after that (4352, direct_conversation_refusal_stands), not the putting back.
+ * A decline must still own the version it read. The rejoin command changes that version
+ * with the memberships. If decline commits first, the command refuses the old lease.
  */
 async function declineUnfinishedAccept(sc: any, req: Request, res: Response, req_: any): Promise<void> {
   const requestId = req_.id as string, now = new Date().toISOString();

@@ -16285,7 +16285,7 @@ Nothing was run on a device or on a hosted database for this review.
 
 ## Source review, 29 December 2026
 
-An edit must pass the write rules for blocks, restrictions, mutes and links. Edits have separate archive and pacing rules. A repeated unsend can return the first success. A retried send can recover the current edited text without overwriting it. The request limit counts three closed approaches without acceptance to the same person in a day. See `artifacts/api-server/src/services/telegraph/editE2eeGate.ts:60#function refuseEditByWriteRules` and `artifacts/api-server/src/routes/messaging.ts:4827#const CLOSED_REQUESTS_A_DAY = 3`.
+An edit must pass the write rules for blocks, restrictions, mutes and links. Edits have separate archive and pacing rules. A repeated unsend can return the first success. A retried send can recover the current edited text without overwriting it. The request limit counts three closed approaches without acceptance to the same person in a day. See `artifacts/api-server/src/services/telegraph/editE2eeGate.ts:60#function refuseEditByWriteRules` and `artifacts/api-server/src/routes/messaging.ts:4848#const CLOSED_REQUESTS_A_DAY = 3`.
 
 Where migration 4476 is present, the server can form a group with its members and carried items in one operation. A coordination transition compares the observed step count under a lock. The client sends the group request ID in a header so a retry can identify the same action. See `artifacts/api-server/src/services/telegraph/groupFormation.ts:401#function formAtOnce`, `artifacts/api-server/src/services/telegraph/threadEnvelopeWrites.ts:264#function addCoordinationStep` and `travel-buddy-standalone/src/services/messaging.ts:1169#Idempotency-Key`.
 

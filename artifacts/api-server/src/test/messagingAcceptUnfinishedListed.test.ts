@@ -173,6 +173,44 @@ describe("declining an accepted request", () => {
     assert.equal(accepted.status, 503);
   });
 
+  it("#357 a decline after the last lease check keeps both old memberships closed", async () => {
+    await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
+    const slow = await w.api(), other = await later();
+    const accepted = await during("members:rejoin", () => slow.accept(), async () => {
+      assert.equal((await decline(other)).status, 200);
+    });
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations[0]?.active, p.accepted, p.trust], ["declined", 0, 0, 0]);
+    assert.equal(p.conversations[0]?.messages.length, 1);
+    assert.notEqual(accepted.status, 200);
+    assert.equal(accepted.body.threadId, undefined);
+    assert.notEqual(accepted.body.reason, "already_accepted");
+  });
+
+  it("#357 a successful rejoin invalidates a decline that read an earlier lease", async () => {
+    await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
+    const slow = await w.api(), other = await later();
+    const { accepted, answered } = await acceptWakesFirst("members:rejoin", slow, nth("request:declined"), () => decline(other));
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations[0]?.active, p.accepted], ["accepted", 2, 1]);
+    assert.equal(accepted.status, 200);
+    assert.notEqual(answered.status, 200);
+    assert.equal(w.journal().filter(e => e.type === "request.declined").length, 0);
+  });
+
+  it("#357 a successful first insert invalidates a decline that read an earlier lease", async () => {
+    const slow = await w.api(), other = await later();
+    const { accepted, answered } = await acceptWakesFirst("members:create", slow, nth("request:declined"), () => decline(other));
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations[0]?.active, p.accepted], ["accepted", 2, 1]);
+    assert.equal(accepted.status, 200);
+    assert.notEqual(answered.status, 200);
+    assert.equal(w.journal().filter(e => e.type === "request.declined").length, 0);
+  });
+
   for (const old of [false, true]) {
     it(`does not count when the held-up process went on after the request was read, ${old ? "old" : "new"} conversation`, async () => {
       if (old) await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
