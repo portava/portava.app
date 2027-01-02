@@ -133,10 +133,25 @@ function installAccept(isE2ee: boolean, failOn?: typeof failIsE2eeLookup) {
   return install({
     users: { [TOK]: ME }, rows, updated: { message_requests: written },
     ...(failOn ? { failOn } : {}),
-    rpc: { telegraph_request_introduction(args) {
-      introductions.push(args);
-      return { data: "written", error: null };
-    } },
+    rpc: {
+      telegraph_rejoin_accepted_pair(args) {
+        // This pair is already active. Confirm the exact lease before the preview check.
+        const request = rows.message_requests[0]!;
+        assert.equal(request.status, "accepted");
+        assert.ok(request.responded_at && request.updated_at);
+        assert.ok(Date.parse(request.updated_at) > Date.parse(request.responded_at));
+        assert.deepEqual(args, {
+          p_request: REQUEST, p_thread: THREAD, p_sender: SENDER, p_recipient: ME,
+          p_decided: request.responded_at, p_lease: request.updated_at,
+        });
+        request.updated_at = new Date(Date.parse(request.updated_at) + 1).toISOString();
+        return { data: "ready", error: null };
+      },
+      telegraph_request_introduction(args) {
+        introductions.push(args);
+        return { data: "written", error: null };
+      },
+    },
   });
 }
 
@@ -149,6 +164,7 @@ function acceptRows(isE2ee: boolean) {
     message_requests: [{
       id: REQUEST, sender_id: SENDER, recipient_id: ME,
       status: "pending", preview_text: PREVIEW,
+      responded_at: null as string | null, updated_at: null as string | null,
     }],
     message_thread_members: [
       { thread_id: THREAD, user_id: SENDER },
