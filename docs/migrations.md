@@ -7749,7 +7749,7 @@ rollback on PostgreSQL. No push was sent to a phone.
 
 ## Held: 4466 shared map tiles for the place backup (December 28)
 
-Not approved, and since January 2 not in the chain: [the file and its rollback](qualification/migration-crosswalk-dec18/held/README.md).
+Not on the approved list, and since January 2 not in the chain: [the file and its rollback](qualification/migration-crosswalk-dec18/held/README.md).
 
 `4466_discovery_osm_catalog.sql` adds the table `discovery_osm_catalog` and the function `store_discovery_osm_tiles(jsonb)`.
 They keep small pieces of the public OpenStreetMap data that the Supabase function `discovery-photon` has read, so that the
@@ -8598,7 +8598,7 @@ rollback.
 
 ## Held: 4505 no cancel after the end of a Safe Return timer (January 1)
 
-Not approved, and since January 2 not in the chain: [the file and its rollback](qualification/migration-crosswalk-dec18/held/README.md).
+Not on the approved list, and since January 2 not in the chain: [the file and its rollback](qualification/migration-crosswalk-dec18/held/README.md).
 Until it is installed, a cancel that was sent in time and waited for the row past the end is still accepted.
 
 `4505_safe_return_cancel_deadline.sql` refuses to cancel a running timer from its end on. The server asks for a later end

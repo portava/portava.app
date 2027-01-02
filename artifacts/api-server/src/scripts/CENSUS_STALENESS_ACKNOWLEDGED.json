@@ -7905,7 +7905,7 @@
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
         "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "50236e7a0f0f085b2ca7207c030917b3d8551c20",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
-        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "d16519342060612e0ace5ba735b9141bd0383787",
+        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "6157c8225d0fdeac378edad06d79f0ffa0836b23",
         "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "4bc4f373543a7e2aaa3eaed5f5597dad36c9a76b",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/services/__tests__/trips.readFailure.component.test.ts": "20b771d2af76f6a2df3dfc5c7221f8eb89945df1",
@@ -7916,7 +7916,7 @@
         "artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts": "ee3a24af3d1b77f3748e6679761b09d67d627394",
         "artifacts/api-server/src/test/db/accountDeletionGroupHost.db.test.ts": "84fd0e68f0e57370b2e389ae18b3cb042ee24ee1",
         "artifacts/api-server/src/test/db/eventPlacesFinishedLater.db.test.ts": "a509a89548d553193934921543a62bce8ff3d29d",
-        "artifacts/api-server/src/test/db/overtakenDecisions.db.test.ts": "a0e0f45a8d2839a6dbcf5fc202f7578dc3fbe5a2",
+        "artifacts/api-server/src/test/db/overtakenDecisions.db.test.ts": "1693667d23599444c31b2c5adec7ff00e4a22d03",
         "artifacts/api-server/src/test/db/tripInvitationWayBack.db.test.ts": "067cc085f1d0b53ea5c0aca639f597dc746e844f",
         "artifacts/api-server/src/test/db/tripMembershipRaces.db.test.ts": "ed0e41117e864ca1e26ee0dedbfddf3aedf31884",
         "travel-buddy-standalone/src/features/trips/layover/TripFlightGateControl.tsx": "91f104e5561323e3f1b888e87d81facafef14fc9",
@@ -8381,7 +8381,8 @@
       "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
       "review20270101SharedBalances": "Reviewed paymentLedgerFixture.ts and paymentLedger.db.test.ts. Cleanup now removes a shared account balance when its last entry leaves. The regression checks that a second scope keeps its entries and that the accounts survive both cleanups. Only test data changes. The Trips findings stand.",
       "review20270101ExportAmounts": "Reviewed personalDataExport.db.test.ts. The shared transfer identifier now contains the digits of a private cash amount. The export test checks both numeric and text amounts separately from identifiers. The Trips findings stand.",
-      "review20270102HeldMigrations": "4466 and 4505 are held outside the chain. proposalFixtures.ts reads the held files and their rollbacks. safeReturnCancelDeadline.db.test.ts installs 4505 itself, with the same cases. rollbackOrderGuards.db.test.ts asks the held script of 4505 for the same receipt and lock in its own case, and installs 4466 before its race. The trip scripts and their cases are unchanged. No row moves."
+      "review20270102HeldMigrations": "4466 and 4505 are held outside the chain. proposalFixtures.ts reads the held files and their rollbacks. safeReturnCancelDeadline.db.test.ts installs 4505 itself, with the same cases. rollbackOrderGuards.db.test.ts asks the held script of 4505 for the same receipt and lock in its own case, and installs 4466 before its race. The trip scripts and their cases are unchanged. No row moves.",
+      "review20270102SlowerComputer": "overtakenDecisions.db.test.ts waits 40 instead of 5 milliseconds between a question about a position and the switch-off after it. telegraphDecisions.db.test.ts writes its messages after both people joined the chat. No expectation changed, and neither file tests a command of Trips. No row moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

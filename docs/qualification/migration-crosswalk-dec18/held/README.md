@@ -1,6 +1,6 @@
 # Held migrations: 4466 and 4505
 
-**Neither file is approved.** The owner approved the [160 files through 4501](../dec29-local-4501.csv) and nothing after them. A push to `main` applies every pending file of `artifacts/api-server/src/migrations` to the shared CI database, and these two would be pending. So on January 2, 2027 they left that directory with their rollbacks, without a change of a byte. No runner reads this folder. The release hold in `scripts/src/apply-migrations.ts` stays as it is.
+**Neither file is on the approved list.** That list has the [160 files through 4501](../dec29-local-4501.csv) and nothing after them. A push to `main` applies every pending file of `artifacts/api-server/src/migrations` to the shared CI database, and these two would be pending. So on January 2, 2027 they left that directory with their rollbacks, without a change of a byte. No runner reads this folder. The release hold in `scripts/src/apply-migrations.ts` stays as it is.
 
 | File | SHA-256 | What is missing without it |
 | --- | --- | --- |
@@ -10,6 +10,10 @@
 [What each file does](../../../migrations.md) · [Rehearsal of January 1](jan01-local-4505.md)
 
 The tests install the files themselves, on a throwaway database: `discoveryOsmCatalog.pglite.test.ts`, `safeReturnCancelDeadline.db.test.ts` and `rollbackOrderGuards.db.test.ts`. [held.test.mjs](../held.test.mjs) holds the bytes to the rehearsal and fails when one of them returns to the chain without an approved list that names it.
+
+## A target that already has them
+
+A database can hold these objects or the receipt of 4505 already, because an installation there had its own decision. Leave them in place: the function `discovery-photon` uses the table of 4466, and the trigger of 4505 closes a real gap. Never run the two rollbacks there to match this tree. Without the files the planner reports such a receipt as one without a file, and with 4466 in the chain but no receipt it stops at "already exists". So a plan for such a target needs both files back in the chain first, and a decision about the receipt of 4466.
 
 ## After an approval
 
