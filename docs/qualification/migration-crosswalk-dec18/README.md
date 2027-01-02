@@ -638,7 +638,7 @@ Four things test the check itself. It must not report a new STOP after a correct
 
 4383 recorded as `backfill` counts as left out, not as applied. Where 4383 has really run beside PR 827's files, the check stops and points to proposal A. It does not know proposal B. If that is adopted, its result prints as a privilege mismatch until the new file is added to the privilege rule in `make-verifier.mjs` and the check is generated again.
 
-**Two files of January 2 are in no list:** 4508 and 4509, the shared push allowance and the retention report. The [separate inventory](jan02-retention-unqualified.json) pins their SQL and rollback scripts. No approval and no crosswalk rehearsal covers them. The receipt check stops on either receipt, and a run that includes them needs its own reviewed order, rollback evidence and approval.
+**Two files of January 2 are in no list:** 4508 and 4509, the shared push allowance and the retention report. The [separate inventory](jan02-retention-unqualified.json) pins their SQL and rollback scripts. No approved list and no crosswalk rehearsal covers them. On January 2 the owner approved them for the CI database alone, where they are installed. `retention-upgrade-implementation.md` in the folder above says how. The receipt check stops on either receipt, and a run that includes them needs its own reviewed order, rollback evidence and approval.
 
 ### The objects that some roadmap rows need
 

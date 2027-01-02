@@ -2,7 +2,7 @@
 
 The one record of this upgrade. It covers a shared allowance for the pushes Rumazi chooses to send (R1), returns on day 7 and day 28 that come with a completed task (R2), and one inactive trial of that allowance (R3). It replaces nothing that exists and supersedes pull request 868, whose selector, tests and migration 4044 are not used.
 
-**Nothing is active.** No production schema, deployment, flag or person was touched. The migrations are applied nowhere, the switch is seeded off, and no policy, trial or assignment is seeded.
+**Nothing is active.** No production schema, deployment, flag or person was touched. The migrations are [on the CI database](#on-the-ci-database) and nowhere else, the switch is off, and no policy, trial or assignment is seeded.
 
 ## Revisions
 
@@ -126,7 +126,7 @@ Nothing existing could carry it. The Discovery cohort is a feature gate that dra
 
 ## Verification
 
-Everything below ran on one machine on January 2, 2027, with made-up data. Nothing ran against a hosted database, a real push provider or a phone.
+Except for the section on the CI database, everything below ran on one machine on January 2, 2027, with made-up data. Nothing ran against production, a real push provider or a phone.
 
 ### Code
 
@@ -148,11 +148,24 @@ PostgreSQL 16.15 with the whole migration chain, and 17.11 with the same chain a
 | Receipts, rollback order, deletion fates, client access, hosted structure, target catalog, final SQL, both versions | 388 of 388 pass |
 | `accountDeletionInterruption.db.test.ts`, final SQL, 16.15 | 246 of 246 pass |
 | All other database suites, 16.15 | See below |
-| Shared-history replay, final SQL, 17.11 | 317 files applied. The verifier stops only on the receipts of 4508 and 4509, as it should: nobody has approved them. [Digests](../../artifacts/api-server/docs/ci-catalog-proof.md) |
+| Shared-history replay, final SQL, 17.11 | 317 files applied. The verifier stops only on the receipts of 4508 and 4509, as it should: they are in no approved list. [Digests](../../artifacts/api-server/docs/ci-catalog-proof.md) |
 
 The remaining database suites ran once, before the last corrections to the two migrations. Those corrections changed only functions that these two files create. Of 508 suites in the three ordinary shards, 485 passed. 21 need PostgREST and are blocked. One needs a fixed database name and passed in the separate run for such suites: 2,275 tests in 109 files, of which two failed. Both asked for a written reason for the new deletion trigger and for three new columns. The reasons are added, and that suite is the third row above. The last one, `tripDecisions.db.test.ts`, has a case that needs a machine in UTC, as in CI. This machine is in New York, where the case fails on the untouched base too. With `TZ=UTC` all 73 cases pass on the base and here.
 
 The new cases were also run against the earlier version of the SQL that they correct, and fail there.
+
+### On the CI database
+
+On January 2, 2027 the owner approved 4508 and 4509 for `portava-ci`, the database that CI uses. Production was not part of that approval.
+
+| Step | Result |
+| --- | --- |
+| State before | 1,233 receipts, the newest 4501. Nothing of the two files. No other session at work and no CI run on the database |
+| Backup | Every row of the 32 application tables that had any, 2,332 in all. Restored to a local copy and equal there. The PostGIS reference table was only compared. Accounts in `auth` were neither backed up nor changed |
+| Both files | Each ran in one transaction. It compared the bytes with the committed file, installed it, tried it as the server and as a stranger, took it back with its own rollback script, found the schema and every row in `public` as before, and only then installed it for good |
+| State after | 1,235 receipts with the checksums of the committed files. The switch is off. No policy, trial, assignment, objection or unit. All rows from before are unchanged |
+
+They were applied by hand, as the additions of December 29 and 31 were. The release hold of the ordinary migration runner is unchanged, and no other database may be changed on the strength of this. The two files must stay as they are: a correction is a new migration.
 
 ### Reviews
 
@@ -163,7 +176,7 @@ Three reviews by separate Claude agents read the change. Another agent then trie
 | Not run | Needs |
 | --- | --- |
 | 21 database suites over HTTP, and the new functions behind PostgREST | The PostgREST 16.8 binary (`TRIPS_LOCAL_POSTGREST`, `AUDIENCE_LAB_POSTGREST`) |
-| `check:authorization-contract`, `missing-live-columns`, `rank-events-surfaces`, `search-path-hazard`, `write-path-columns`, `write-path-hazard`, `media-urls-external-only`, `media-objects`, `backfill-0200`, `migration-ledger` | A hosted Supabase project and its key |
+| `check:search-path-hazard`, `write-path-hazard`, `media-urls-external-only`, `backfill-0200`, `migration-ledger` | A hosted Supabase project and its key. Five others that need one passed in CI at `d83e2c24e2`: `authorization-contract`, `missing-live-columns`, `rank-events-surfaces`, `write-path-columns`, `media-objects` |
 | `check:layover-stored-replay` | An export of stored decisions |
 | `check-db-triggers`, `check-engagement-indexes`, `saved-places-truncate-guard` in `scripts` | The database host `helium`. They fail the same way on the base |
 | Delivery to phones, receipts from the real provider | Expo credentials and devices |
@@ -173,7 +186,7 @@ Three reviews by separate Claude agents read the change. Another agent then trie
 
 Each of these is missing today. None is a matter of code.
 
-1. **Migrations.** 4508 and 4509 need their own approved order, a backup and an authorized run. Deploying the server first is safe: without the functions it behaves as before.
+1. **Migrations.** For production, 4508 and 4509 need their own approved order, a backup and an authorized run. Deploying the server first is safe: without the functions it behaves as before.
 2. **Numbers.** Windows and limits, after `observe` has run for at least the longest window.
 3. **Baseline.** D7 of task-qualified returns, measured with the snapshot on hosted data. From it the smallest useful difference, the number of people, and `target_assigned`.
 4. **Approval** of the trial. Its reference is stored with the trial, which cannot start without one.

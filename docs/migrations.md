@@ -8011,7 +8011,8 @@ Both numbers are provisional. The December 28 release list is unchanged. Product
 
 ## Pending: 4508 one shared allowance for discretionary pushes (January 2)
 
-`4508_notification_shared_allowance.sql` is applied nowhere. It adds six tables: versions of the allowance, its trial, the arm
+`4508_notification_shared_allowance.sql` has been on portava-ci since January 2 and is on no other database
+([how](qualification/retention-upgrade-implementation.md#on-the-ci-database)). It adds six tables: versions of the allowance, its trial, the arm
 of each participant, people who do not want to take part, one unit for each discretionary push, and every state its switch has
 had. No client may read or write them. The server may read them and writes only through `notification_allowance_reserve`,
 `_settle` and `_prune`. The steps of the trial belong to an operator. Three triggers on `feature_flags` note changes of this one
@@ -8036,7 +8037,7 @@ worker, the trial, and this rollback. `src/test/notificationAllowancePolicy.test
 
 ## Pending: 4509 returns on day 7 and day 28 with a completed task (January 2)
 
-`4509_retention_task_report.sql` is applied nowhere. It adds one function, `retention_task_report`, that only the server may
+`4509_retention_task_report.sql` has been on portava-ci since January 2 and is on no other database. It adds one function, `retention_task_report`, that only the server may
 call and that only reads. **Needs** 4508, 4297, 4072 and 3420.
 
 **Rows.** None.

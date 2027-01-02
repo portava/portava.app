@@ -29,7 +29,7 @@ The project reference in [the nonproduction guard](../../../.github/scripts/asse
 
 ## Local replay with 4508 and 4509
 
-Two inputs came after the fingerprint above: `4508_notification_shared_allowance.sql` and `4509_retention_task_report.sql`. Without them the fingerprint is still the earlier one, so the baseline and the other 1,217 SQL sources have the same bytes. Nobody has approved the two files. The [record of the upgrade](../../../docs/qualification/retention-upgrade-implementation.md) says what was exercised.
+Two inputs came after the fingerprint above: `4508_notification_shared_allowance.sql` and `4509_retention_task_report.sql`. Without them the fingerprint is still the earlier one, so the baseline and the other 1,217 SQL sources have the same bytes. No approved list holds the two files. They were installed on the CI database on January 2, after this replay. The [record of the upgrade](../../../docs/qualification/retention-upgrade-implementation.md) says what was exercised.
 
 On January 2, 2027 a new PostgreSQL 17.11 shared-history replay without pgvector installed 118, 53 and 146 files in order. The target verifier then stopped on the receipts of 4508 and 4509 and on nothing else. That is the answer it should give for files outside the approval.
 
